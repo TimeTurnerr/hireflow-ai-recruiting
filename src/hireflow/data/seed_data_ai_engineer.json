@@ -1,0 +1,35 @@
+{
+  "thread_id": "demo-ai-thread-001",
+  "job_id": "job-ai-engineer-2026",
+  "job_description": "# Senior AI Systems Engineer (L5)\n**Job ID:** `job-ai-engineer-2026` | **Location:** Bengaluru / Remote\n\nWe are looking for a Senior AI Systems Engineer (L5) to build durable multi-agent workflows using LangGraph, FastAPI, PostgreSQL + pgvector hybrid RAG, and Langfuse observability.\n\n## Key Responsibilities\n- Architect multi-agent orchestration pipelines with persistent checkpointing and Human-in-the-Loop gates.\n- Build production hybrid RAG (dense + BM25 + reranking) with strict citation integrity.\n- Implement automated evaluation suites (DeepEval / Ragas) and optimize LLM token costs.",
+  "candidates": [
+    {
+      "candidate_id": "cand-02-priya",
+      "name": "Priya Nair",
+      "email": "priya.nair@example.com",
+      "github_username": "tiangolo",
+      "resume_text": "# Priya Nair\n**Email:** priya.nair@example.com | **GitHub:** tiangolo | **Experience:** 5.5 Years\n\n## Summary\nSenior Backend & AI Systems Engineer specializing in Python (FastAPI), distributed messaging, PostgreSQL, and durable LangGraph orchestration.\n\n## Experience\n### Senior Backend Engineer \u2014 PulsePay (2023 \u2013 Present)\n- Designed fault-tolerant webhook delivery pipelines in FastAPI and RabbitMQ handling 25k events/min with exponential backoff retries, idempotency keys, and circuit breakers.\n- Built hybrid RAG retrieval services on PostgreSQL + pgvector (dense + tsvector RRF) and instrumented full token/latency observability using Langfuse and OpenTelemetry.\n- Built automated DeepEval regression suites tracking RAG faithfulness and tool-call accuracy.\n\n### Software Engineer \u2014 DataBridge Labs (2021 \u2013 2023)\n- Owned PostgreSQL schema migrations, async Python workers, and automated Pytest CI pipelines.\n\n## Skills\nPython, FastAPI, AsyncIO, LangGraph, PostgreSQL, pgvector, RabbitMQ, Redis, Docker, Langfuse, DeepEval, Pytest."
+    },
+    {
+      "candidate_id": "cand-16-nikhil",
+      "name": "Nikhil Bansal",
+      "email": "nikhil.bansal@example.com",
+      "github_username": "nikhil-llm",
+      "resume_text": "# Nikhil Bansal\n**Email:** nikhil.bansal@example.com | **GitHub:** nikhil-llm | **Experience:** 4.5 Years\n\n## Summary\nAI Systems & Python Backend Engineer building LangGraph agents, FastAPI backends, and PostgreSQL + pgvector RAG pipelines.\n\n## Experience\n### Senior AI Engineer \u2014 AgentWorks AI (2023 \u2013 Present)\n- Built multi-agent LangGraph workflows with PostgresSaver checkpointing, MCP tool integrations, and Langfuse tracing.\n- Designed FastAPI services with hybrid pgvector + BM25 search and DeepEval CI pipelines.\n- Used Redis/Celery for background job queues; limited exposure to high-throughput Apache Kafka clusters.\n\n### Python Developer \u2014 CloudDocs (2022 \u2013 2023)\n- Developed Django/FastAPI REST APIs and PostgreSQL reporting queries.\n\n## Skills\nPython, FastAPI, LangGraph, LangChain, PostgreSQL, pgvector, Redis, Celery, Langfuse, DeepEval, Docker."
+    },
+    {
+      "candidate_id": "cand-12-rahul",
+      "name": "Rahul Mehta",
+      "email": "rahul.mehta@example.com",
+      "github_username": "rahul-buzzwords",
+      "resume_text": "# Rahul Mehta\n**Email:** rahul.mehta@example.com | **GitHub:** rahul-buzzwords | **Experience:** 4 Years\n\n## Summary\nVisionary 10x Full-Stack AI Cloud Ninja experienced in Java, Spring Boot, Python, FastAPI, Go, Rust, Kafka, RabbitMQ, Kubernetes, Blockchain, and Generative AI.\n\n## Experience\n### Software Consultant \u2014 QuickApps Agency (2022 \u2013 Present)\n- Collaborated on various digital transformation initiatives and agile sprints.\n- Helped teams modernize legacy apps and explored microservices, Kafka, and AI chatbots in POCs.\n- No specific metrics, production scale numbers, database tuning, or owned modules listed.\n\n## Skills\nJava, Spring Boot, Python, FastAPI, Kafka, PostgreSQL, MongoDB, Kubernetes, AWS, LangChain, ChatGPT, Web3."
+    },
+    {
+      "candidate_id": "cand-13-neha",
+      "name": "Neha Kulkarni",
+      "email": "neha.kulkarni@example.com",
+      "github_username": "nonexistent-user-xyz-99999",
+      "resume_text": "# Neha Kulkarni\n**Email:** neha.kulkarni@example.com | **GitHub:** nonexistent-user-xyz-99999 | **Experience:** 4 Years\n\n## Summary\nFrontend & UI Engineer with 4 years of experience crafting responsive web interfaces, design systems, and marketing sites.\n\n## Experience\n### Frontend Engineer \u2014 PixelCraft Studio (2022 \u2013 Present)\n- Built reusable React, TypeScript, and Tailwind CSS component libraries from Figma specifications.\n- Managed WordPress CMS deployments and improved Lighthouse accessibility scores to 98/100.\n- No backend service development or database administration experience.\n\n## Skills\nReact, TypeScript, HTML5, CSS3, Tailwind CSS, Figma, WordPress, Storybook."
+    }
+  ]
+}

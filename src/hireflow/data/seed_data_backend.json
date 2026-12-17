@@ -1,0 +1,35 @@
+{
+  "thread_id": "demo-backend-thread-001",
+  "job_id": "job-senior-backend-2026",
+  "job_description": "# Senior Backend Engineer (L5)\n**Job ID:** `job-senior-backend-2026` | **Location:** Bengaluru / Hybrid / Remote\n\nWe are hiring a Senior Backend Engineer (L5, 4\u20137+ years) to architect and own high-throughput distributed microservices using Java (Spring Boot / Quarkus) or Python (FastAPI) or Go, Apache Kafka / RabbitMQ / IBM MQ, and PostgreSQL.\n\n## Key Responsibilities\n- Design and own synchronous (REST/gRPC) and asynchronous (event-driven/webhook) backend APIs.\n- Integrate mission-critical third-party services with retries, circuit breakers, and idempotency.\n- Optimize PostgreSQL schemas, indexing, and query performance at scale.\n- Instrument services with OpenTelemetry, Prometheus/Grafana, and automated integration tests.",
+  "candidates": [
+    {
+      "candidate_id": "cand-01-aarav",
+      "name": "Aarav Sharma",
+      "email": "aarav.sharma@example.com",
+      "github_username": "torvalds",
+      "resume_text": "# Aarav Sharma\n**Email:** aarav.sharma@example.com | **GitHub:** torvalds | **Experience:** 6 Years\n\n## Summary\nSenior Java Backend Engineer with 6 years of experience architecting high-throughput microservices, event-driven pipelines, and third-party API integrations.\n\n## Experience\n### Senior System Engineer \u2014 FinCore Systems (2022 \u2013 Present)\n- Led two mission-critical backend modules as primary module owner, designing synchronous REST and asynchronous event-driven APIs integrated with third-party biometric validation providers.\n- Built Spring Boot & JPA/Hibernate microservices processing 50,000+ events/sec using Apache Kafka and IBM MQ with idempotent consumers and Dead-Letter Queues.\n- Reduced p99 PostgreSQL query latency from 1.8s to 45ms via composite indexing and `EXPLAIN ANALYZE` tuning.\n- Instrumented distributed tracing with OpenTelemetry and automated Testcontainers integration suites.\n\n### Backend Developer \u2014 CloudScale Tech (2020 \u2013 2022)\n- Developed Java 8/17 REST APIs, Redis caching layers, and JUnit 5 test suites.\n\n## Skills\nJava, Spring Boot, Quarkus, JPA/Hibernate, Apache Kafka, IBM MQ, PostgreSQL, Redis, Docker, OpenTelemetry, JUnit."
+    },
+    {
+      "candidate_id": "cand-02-priya",
+      "name": "Priya Nair",
+      "email": "priya.nair@example.com",
+      "github_username": "tiangolo",
+      "resume_text": "# Priya Nair\n**Email:** priya.nair@example.com | **GitHub:** tiangolo | **Experience:** 5.5 Years\n\n## Summary\nSenior Backend & AI Systems Engineer specializing in Python (FastAPI), distributed messaging, PostgreSQL, and durable LangGraph orchestration.\n\n## Experience\n### Senior Backend Engineer \u2014 PulsePay (2023 \u2013 Present)\n- Designed fault-tolerant webhook delivery pipelines in FastAPI and RabbitMQ handling 25k events/min with exponential backoff retries, idempotency keys, and circuit breakers.\n- Built hybrid RAG retrieval services on PostgreSQL + pgvector (dense + tsvector RRF) and instrumented full token/latency observability using Langfuse and OpenTelemetry.\n- Built automated DeepEval regression suites tracking RAG faithfulness and tool-call accuracy.\n\n### Software Engineer \u2014 DataBridge Labs (2021 \u2013 2023)\n- Owned PostgreSQL schema migrations, async Python workers, and automated Pytest CI pipelines.\n\n## Skills\nPython, FastAPI, AsyncIO, LangGraph, PostgreSQL, pgvector, RabbitMQ, Redis, Docker, Langfuse, DeepEval, Pytest."
+    },
+    {
+      "candidate_id": "cand-08-kabir",
+      "name": "Kabir Verma",
+      "email": "kabir.verma@example.com",
+      "github_username": "",
+      "resume_text": "# Kabir Verma\n**Email:** kabir.verma@example.com | **GitHub:** (none) | **Experience:** 3.5 Years\n\n## Summary\nFull-Stack JavaScript Developer with 3.5 years of experience building web applications and REST APIs using Node.js, Express, React, and MongoDB.\n\n## Experience\n### Full-Stack Developer \u2014 ShopSwift Startup (2023 \u2013 Present)\n- Built e-commerce checkout APIs in Node.js/Express backed by MongoDB.\n- Developed customer-facing React dashboards and integrated Stripe checkout widgets.\n- Limited exposure to relational databases; no production experience with Kafka, RabbitMQ, or distributed microservices.\n\n## Skills\nJavaScript, TypeScript, Node.js, Express, MongoDB, React, Tailwind CSS."
+    },
+    {
+      "candidate_id": "cand-13-neha",
+      "name": "Neha Kulkarni",
+      "email": "neha.kulkarni@example.com",
+      "github_username": "nonexistent-user-xyz-99999",
+      "resume_text": "# Neha Kulkarni\n**Email:** neha.kulkarni@example.com | **GitHub:** nonexistent-user-xyz-99999 | **Experience:** 4 Years\n\n## Summary\nFrontend & UI Engineer with 4 years of experience crafting responsive web interfaces, design systems, and marketing sites.\n\n## Experience\n### Frontend Engineer \u2014 PixelCraft Studio (2022 \u2013 Present)\n- Built reusable React, TypeScript, and Tailwind CSS component libraries from Figma specifications.\n- Managed WordPress CMS deployments and improved Lighthouse accessibility scores to 98/100.\n- No backend service development or database administration experience.\n\n## Skills\nReact, TypeScript, HTML5, CSS3, Tailwind CSS, Figma, WordPress, Storybook."
+    }
+  ]
+}

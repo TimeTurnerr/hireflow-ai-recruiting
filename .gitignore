@@ -1,0 +1,26 @@
+# Environment & Secrets (NEVER commit)
+.env
+credentials.json
+token.json
+
+# Python / uv
+.venv/
+__pycache__/
+*.py[cod]
+build/
+dist/
+wheels/
+*.egg-info/
+.pytest_cache/
+.deepeval/
+
+# Local OS, IDE & Tool Symlinks
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.agents/
+.claude/
+
+# Downloaded archives
+*.zip
