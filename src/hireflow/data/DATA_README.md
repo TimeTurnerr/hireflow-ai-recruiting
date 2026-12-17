@@ -1,4 +1,4 @@
-# HireFlow Production Knowledge Base & Evaluation Dataset (v2)
+# HireFlow Knowledge Base & Evaluation Dataset (v2)
 
 ## Contents
 - **`rag_docs/` (10 Markdown Documents):** Multi-track hiring rubrics (Backend, AI/ML, Frontend/Full-Stack), technical question banks, company culture bar, compensation/leveling guide, onboarding stack, AI compliance/fairness policy, and GitHub evaluation guide. Every section includes explicit `Policy ID` tags (e.g., `RUBRIC-BE-001`, `COMPLIANCE-002`) for strict RAG citation testing.
@@ -8,7 +8,11 @@
 - **`seed_data_backend.json` & `seed_data_ai_engineer.json`:** Drop-in payloads for testing FastAPI `/workflows/start`.
 
 ## Ingestion
+From the repository root, with Qdrant running (`docker compose up -d qdrant`):
 ```bash
-mkdir -p data && unzip hireflow_knowledge_base-v2.zip -d data/
-uv run python scripts/ingest_rag_docs.py
+uv run --env-file .env python scripts/ingest_rag_docs.py
 ```
+This chunks every file in `rag_docs/` by `##` section and indexes the chunks under `job_id="job-senior-backend-2026"`.
+
+## Note on Data
+All candidates, companies, and contact details are fictional and generated for testing. Emails use the reserved `example.com` domain.

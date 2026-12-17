@@ -24,3 +24,9 @@ Thumbs.db
 
 # Downloaded archives
 *.zip
+
+# Allow the committed config template
+!.env.example
+
+# Local scratch notebooks
+*.ipynb

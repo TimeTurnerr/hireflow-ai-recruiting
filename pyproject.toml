@@ -1,7 +1,7 @@
 [project]
 name = "hireflow"
 version = "0.1.0"
-description = "Add your description here"
+description = "Multi-agent AI recruiting co-pilot: LangGraph orchestration, hybrid RAG screening with citations, and durable human-in-the-loop approval."
 readme = "README.md"
 authors = [
     { name = "timeturner", email = "36916624+TimeTurnerr@users.noreply.github.com" }

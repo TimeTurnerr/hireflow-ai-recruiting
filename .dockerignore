@@ -1,0 +1,13 @@
+.git
+.github
+.venv
+.env
+.env.*
+credentials.json
+token.json
+**/__pycache__
+.pytest_cache
+.deepeval
+docs
+*.ipynb
+.DS_Store

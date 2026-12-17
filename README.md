@@ -1,65 +1,92 @@
-# HireFlow — Autonomous Multi-Agent Recruiting Co-Pilot
+# HireFlow — Multi-Agent AI Recruiting Co-Pilot
 
-[![Python 3.12](https://img.shields.io/badge/Python-3.12-blue.svg)](https://www.python.org/)
-[![LangGraph](https://img.shields.io/badge/Orchestration-LangGraph-orange.svg)](https://langchain-ai.github.io/langgraph/)
-[![Qdrant](https://img.shields.io/badge/Hybrid%20RAG-Qdrant%20%2B%20BM25-red.svg)](https://qdrant.tech/)
-[![FastAPI](https://img.shields.io/badge/Backend-FastAPI-009688.svg)](https://fastapi.tiangolo.com/)
-[![Docker](https://img.shields.io/badge/Deployment-Docker%20Compose-2496ED.svg)](https://www.docker.com/)
+[![CI](https://github.com/TimeTurnerr/hireflow-ai-recruiting/actions/workflows/ci.yml/badge.svg)](https://github.com/TimeTurnerr/hireflow-ai-recruiting/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB.svg?logo=python&logoColor=white)](https://www.python.org/)
+[![LangGraph](https://img.shields.io/badge/Orchestration-LangGraph-1C3C3C.svg)](https://langchain-ai.github.io/langgraph/)
+[![Qdrant](https://img.shields.io/badge/Hybrid%20RAG-Qdrant%20%2B%20BM25-DC244C.svg)](https://qdrant.tech/)
+[![FastAPI](https://img.shields.io/badge/API-FastAPI-009688.svg?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![Docker](https://img.shields.io/badge/Docker-Compose-2496ED.svg?logo=docker&logoColor=white)](docker-compose.yml)
 
-**HireFlow** is a production-grade, multi-agent AI recruiting platform that automates technical resume screening, GitHub portfolio analysis, and interview scheduling while keeping human recruiters in control of high-stakes hiring decisions via durable Human-in-the-Loop (HITL) checkpoints[span_2](start_span)[span_2](end_span).
+HireFlow is a stateful multi-agent system that screens technical resumes against company hiring rubrics, explains every decision with verifiable citations, and pauses for a recruiter's approval before taking any action that reaches a candidate. Approved candidates get tailored interview packets (informed by their public GitHub) and drafted interview invites.
 
----
-
-## Key Capabilities
-
-- **Stateful Multi-Agent Orchestration (LangGraph):** 5 specialized nodes (`parse_jd`, `screen_candidates`, `prep_interviews`, `draft_schedules`, `execute_invites`) with dynamic parallel fan-out via `Command(goto=[...])`[span_3](start_span)[span_3](end_span)[span_4](start_span)[span_4](end_span).
-- **Crash-Resilient Durability & HITL:** Compiled with `AsyncPostgresSaver` and `interrupt()` / `Command(resume=...)`[span_5](start_span)[span_5](end_span). Workflows pause safely to PostgreSQL and survive server restarts or browser refreshes via `GET /workflows/{thread_id}` checkpoint recovery[span_6](start_span)[span_6](end_span)[span_7](start_span)[span_7](end_span).
-- **Production Hybrid RAG (Qdrant):** Section-aware Markdown chunking over 10 internal hiring rubrics and compliance policies, combining dense semantic vectors (`text-embedding-3-small`) with local sparse BM25 vectors (`Qdrant/bm25`) fused via native Reciprocal Rank Fusion (`Fusion.RRF`) and strict `job_id` metadata filtering[span_8](start_span)[span_8](end_span)[span_9](start_span)[span_9](end_span)[span_10](start_span)[span_10](end_span).
-- **Automated Auditing & Observability (Langfuse + DeepEval):** Every screening decision undergoes a zero-cost deterministic `chunk_id` citation integrity check plus an inline **LLM-as-a-Judge** audit for faithfulness and anti-bias compliance (`COMPLIANCE-002`), logged directly to Langfuse traces alongside a 20-case DeepEval benchmark[span_11](start_span)[span_11](end_span)[span_12](start_span)[span_12](end_span)[span_13](start_span)[span_13](end_span).
-- **Fault-Tolerant External Integrations:** Async GitHub REST API profiling (`httpx` + `tenacity` exponential backoff) and non-blocking Google Calendar (with Meet link) + Gmail dispatch (`asyncio.to_thread`)[span_14](start_span)[span_14](end_span)[span_15](start_span)[span_15](end_span).
+The project focuses on the engineering problems that make LLM agents trustworthy in a high-stakes domain: **deterministic orchestration, durable human-in-the-loop checkpoints, grounded retrieval, auditable outputs, and fairness guardrails.**
 
 ---
 
-## System Architecture
+## Table of Contents
+
+- [Highlights](#highlights)
+- [Architecture](#architecture)
+- [Engineering Decisions](#engineering-decisions)
+- [Tech Stack](#tech-stack)
+- [Getting Started](#getting-started)
+- [API Reference](#api-reference)
+- [Testing & Evaluation](#testing--evaluation)
+- [Project Structure](#project-structure)
+- [Project Status & Roadmap](#project-status--roadmap)
+
+---
+
+## Highlights
+
+- **Stateful multi-agent orchestration with LangGraph.** Six nodes (`parse_jd` → `screen_candidates` → `hitl_shortlist` → `prep_interviews` ∥ `draft_schedules` → `execute_invites`), with dynamic parallel fan-out via `Command(goto=[...])`.
+- **Durable human-in-the-loop.** The graph is compiled with `AsyncPostgresSaver` and pauses at `interrupt()`. The paused workflow survives API restarts and browser refreshes, and resumes with `Command(resume=...)`. `GET /workflows/{thread_id}` reloads it from PostgreSQL.
+- **Hybrid RAG over 10 internal policy documents.** Markdown is chunked by section and indexed with dense vectors (`text-embedding-3-small`) and local sparse BM25 vectors (`Qdrant/bm25` via FastEmbed). The two rankings are fused with Qdrant's native Reciprocal Rank Fusion, and every query is filtered by `job_id`.
+- **Evidence-first, citation-backed scoring.** Each evaluation must cite the exact Qdrant `chunk_id` behind it. A deterministic check rejects any citation the retriever didn't return.
+- **Inline LLM-as-a-Judge auditing.** Every screening decision is scored for faithfulness and fairness compliance (no penalties for career gaps or private-only GitHub). The scores are attached to the same Langfuse trace as the run.
+- **Fault-tolerant integrations.** GitHub profiling uses async `httpx` with `tenacity` exponential backoff, and the workflow degrades gracefully when GitHub fails. Blocking SDK calls are offloaded with `asyncio.to_thread`.
+
+---
+
+## Architecture
 
 ```mermaid
 flowchart TD
-    UI[Streamlit UI<br/>ui/app.py] -->|POST /workflows/start<br/>POST /workflows/resume<br/>GET /workflows/thread_id| API[FastAPI Backend<br/>hireflow.app.main]
+    UI["Streamlit UI<br/>ui/app.py"] -->|"POST /workflows/start<br/>POST /workflows/resume<br/>GET /workflows/{thread_id}"| API["FastAPI backend<br/>hireflow.app.main"]
 
-    API -->|Traces, Latency, Tokens<br/>& Judge Scores| LF[Langfuse Cloud<br/>Observability]
-    API -->|AsyncPostgresSaver<br/>Durable Checkpoints| PG[(PostgreSQL 16)]
+    API -->|"traces, tokens, judge scores"| LF["Langfuse<br/>observability"]
+    API -->|"AsyncPostgresSaver checkpoints"| PG[("PostgreSQL 16")]
 
-    API --> START([START])
-    START --> N1[Node 1: parse_jd<br/>Structured JD Extraction]
-    N1 --> N2[Node 2: screen_candidates<br/>Hybrid RAG + Scoring + Citations]
-    N2 <-->|Dense + BM25 Sparse<br/>Native RRF + job_id Filter| QD[(Qdrant Vector DB)]
-    N2 -->|Inline Audit<br/>Faithfulness & Fairness| JUDGE[LLM-as-a-Judge<br/>evaluator.py]
-    JUDGE -->|create_score| LF
+    API --> START(["START"])
+    START --> N1["1 · parse_jd<br/>structured JD extraction"]
+    N1 --> N2["2 · screen_candidates<br/>hybrid RAG + scoring + citations"]
+    N2 <-->|"dense + BM25 sparse<br/>RRF fusion, job_id filter"| QD[("Qdrant")]
+    N2 -->|"faithfulness and fairness audit"| JUDGE["LLM-as-a-Judge<br/>evaluator.py"]
+    JUDGE -->|"create_score"| LF
 
-    N2 --> HITL{Node 3: hitl_shortlist<br/>interrupt() -> PAUSE TO POSTGRES}
-    HITL -->|No candidates approved| END_NODE([END])
-    HITL -->|Command goto parallel fan-out| N4A[Node 4a: prep_interviews<br/>GitHub API + Technical Questions]
-    HITL -->|Command goto parallel fan-out| N4B[Node 4b: draft_schedules<br/>Dynamic Weekday Slots + Email Drafts]
+    N2 --> HITL{"3 · hitl_shortlist<br/>interrupt: pause to Postgres"}
+    HITL -->|"nobody approved"| END_NODE(["END"])
+    HITL -->|"parallel fan-out"| N4A["4a · prep_interviews<br/>GitHub API + tailored questions"]
+    HITL -->|"parallel fan-out"| N4B["4b · draft_schedules<br/>deterministic slots + email drafts"]
 
-    N4A <-->|tenacity retries| GH[GitHub REST API]
-    N4B --> N5[Node 5: execute_invites<br/>Google Calendar + Meet + Gmail]
-    N5 <-->|asyncio.to_thread| GWS[Google Workspace APIs]
+    N4A <-->|"tenacity retries"| GH["GitHub REST API"]
+    N4B --> N5["5 · execute_invites<br/>invite dispatch"]
 
     N4A --> END_NODE
     N5 --> END_NODE
 ```
 
+**Request lifecycle**
+
+1. `POST /workflows/start` parses the job description, retrieves rubric chunks, scores each candidate with citations, runs the judge audit, then **pauses** and returns the evaluations.
+2. A recruiter reviews the candidates, their citations and the scores in the UI. The paused state lives in PostgreSQL, so the API can restart in the meantime.
+3. `POST /workflows/resume` with the approved IDs fans out in parallel to interview prep (4a) and scheduling (4b → 5), then returns the packets and invites.
+
 ---
 
-## Key Engineering Decisions
+## Engineering Decisions
 
-| Design Choice | Problem Solved |
+| Decision | Why |
 | :--- | :--- |
-| **LangGraph `StateGraph` over autonomous loops** | Recruiting involves irreversible external actions (emailing candidates)[span_16](start_span)[span_16](end_span). A deterministic state machine guarantees predictable routing, bounded token spend, and crash-safe `interrupt()` gates[span_17](start_span)[span_17](end_span). |
-| **Qdrant Hybrid Search (Dense + BM25 + RRF)** | Pure vector search misses exact acronyms and policy tags (`IBM MQ`, `Quarkus`, `RUBRIC-BE-004`)[span_18](start_span)[span_18](end_span). Combining dense embeddings with local `Qdrant/bm25` sparse vectors via RRF captures both semantic meaning and exact keywords at zero extra API cost[span_19](start_span)[span_19](end_span). |
-| **Evidence-First Pydantic Schema Ordering** | Placing `strengths`, `gaps`, `citations`, and `scoring_rationale` *before* `score` in `CandidateEvaluation` forces the LLM to reason from retrieved evidence before assigning a 0–100 score, eliminating central-tendency under-scoring. |
-| **Clean State Reducers (`scheduled_invites` vs. `errors`)** | Removing `operator.add` from `scheduled_invites` lets `execute_invites` cleanly replace `"draft"` records with `"sent"` records (preventing duplicates), while retaining `operator.add` on `errors` so parallel branches safely accumulate non-fatal warnings[span_20](start_span)[span_20](end_span). |
-| **Deterministic Slot Scheduling** | Future weekday business-hour slots are computed deterministically in Python (`datetime` + `ZoneInfo`) and staggered by 1 hour per candidate so LLMs never hallucinate dates or double-book slots. |
+| **LangGraph `StateGraph` instead of an autonomous agent loop** | Recruiting involves irreversible, candidate-facing actions. A deterministic state machine gives predictable routing, bounded token spend, and a hard `interrupt()` gate before anything is sent. |
+| **HITL node kept pure** | On resume, LangGraph re-executes the interrupted node from the top. `hitl_shortlist` therefore has no side effects; it only routes. All side effects happen in downstream nodes. |
+| **Hybrid search (dense + BM25 + RRF)** | Dense vectors alone miss exact tokens such as `IBM MQ`, `Quarkus` or `RUBRIC-BE-004`. Local BM25 sparse vectors catch them at no extra API cost, and RRF merges the two rankings without score calibration. |
+| **Evidence-first schema ordering** | `CandidateEvaluation` puts `strengths`, `gaps`, `citations` and `scoring_rationale` *before* `score`. The model has to reason from retrieved evidence before it commits to a number, which reduces central-tendency scoring. |
+| **Two-layer audit (deterministic + LLM judge)** | Citation integrity is checked in plain Python at zero cost. Faithfulness and fairness need judgment, so an LLM judge handles them, and both results land on the same Langfuse trace. |
+| **Deliberate state reducers** | `errors` uses `operator.add`, so parallel branches can accumulate warnings safely. `scheduled_invites` has no reducer, so `execute_invites` *replaces* drafts with sent records instead of duplicating them. A test covers this. |
+| **Deterministic slot scheduling** | Interview slots come from Python (`datetime` + `ZoneInfo`): business hours only, weekends skipped, staggered by one hour. LLMs never invent dates or double-book. |
+| **Config validated at startup** | `pydantic-settings` fails fast when required keys are missing, instead of failing in the middle of a workflow. |
 
 ---
 
@@ -67,76 +94,170 @@ flowchart TD
 
 | Layer | Technology |
 | :--- | :--- |
-| **Orchestration** | LangGraph (`StateGraph`, `interrupt`, `Command`)[span_21](start_span)[span_21](end_span) |
-| **Persistence & Audit DB** | PostgreSQL 16 (`AsyncPostgresSaver` + `sql/init.sql`)[span_22](start_span)[span_22](end_span)[span_23](start_span)[span_23](end_span) |
-| **Hybrid RAG Vector DB** | Qdrant + FastEmbed (`Qdrant/bm25`) + Native RRF[span_24](start_span)[span_24](end_span)[span_25](start_span)[span_25](end_span) |
-| **Backend & Frontend** | FastAPI + Uvicorn + Streamlit[span_26](start_span)[span_26](end_span) |
-| **External Integrations** | GitHub REST API (`httpx` + `tenacity`), Google Calendar & Gmail APIs, FastMCP[span_27](start_span)[span_27](end_span)[span_28](start_span)[span_28](end_span) |
-| **Observability & Evals** | Langfuse (Traces + Inline LLM-as-a-Judge) + DeepEval + Pytest[span_29](start_span)[span_29](end_span) |
-| **Packaging & Runtime** | `uv` (Python 3.12) + Docker Compose[span_30](start_span)[span_30](end_span) |
+| Orchestration | LangGraph (`StateGraph`, `interrupt`, `Command`) |
+| LLM | Any OpenAI-compatible endpoint via `langchain-openai` (default `gpt-4o-mini`) with structured Pydantic outputs |
+| Persistence | PostgreSQL 16 (`AsyncPostgresSaver` checkpoints + audit schema in `sql/init.sql`) |
+| Retrieval | Qdrant, `text-embedding-3-small`, FastEmbed `Qdrant/bm25`, native RRF |
+| API & UI | FastAPI + Uvicorn, Streamlit |
+| Integrations | GitHub REST API (`httpx` + `tenacity`), Google OAuth scaffolding, FastMCP tool server |
+| Observability & evals | Langfuse (traces + judge scores), DeepEval, Pytest |
+| Tooling | `uv`, Docker Compose, GitHub Actions |
 
 ---
 
-## Quick Start (Local Development)
+## Getting Started
+
+### Prerequisites
+
+- Python 3.12 and [`uv`](https://docs.astral.sh/uv/)
+- Docker (for PostgreSQL and Qdrant)
+- An OpenAI-compatible API key
+
+### Option A — Local development
 
 ```bash
-# 1. Clone the repository and create your .env file
-git clone [https://github.com/](https://github.com/)<your-username>/hireflow-ai-recruiting.git
+git clone https://github.com/TimeTurnerr/hireflow-ai-recruiting.git
 cd hireflow-ai-recruiting
-cp .env.example .env
-# Add your LLM_API_KEY and optional LANGFUSE_* keys to .env
+cp .env.example .env            # then set LLM_API_KEY (and optional Langfuse keys)
 
-# 2. Start PostgreSQL & Qdrant
+# Infrastructure
 docker compose up -d db qdrant
 
-# 3. Install dependencies and index the 10 RAG policy documents
+# Dependencies + index the 10 policy documents into Qdrant
 uv sync --all-groups
-uv run python scripts/ingest_rag_docs.py
+uv run --env-file .env python scripts/ingest_rag_docs.py
 
-# 4. Run FastAPI (Terminal 1) and Streamlit UI (Terminal 2)
-uv run uvicorn hireflow.app.main:app --reload
+# Terminal 1 — API
+uv run --env-file .env uvicorn hireflow.app.main:app --reload
+
+# Terminal 2 — UI
 uv run streamlit run ui/app.py --server.address 127.0.0.1 --server.port 8501
 ```
 
-### Full Containerized Stack (Docker Compose)
+### Option B — Full stack in Docker Compose
+
 ```bash
+cp .env.example .env            # set LLM_API_KEY
 docker compose up --build -d
 docker compose exec api python scripts/ingest_rag_docs.py
 ```
-- **Streamlit UI:** `http://localhost:8501`
-- **FastAPI Swagger Docs:** `http://localhost:8000/docs`
-- **Qdrant Dashboard:** `http://localhost:6333/dashboard`
 
----
+| Service | URL |
+| :--- | :--- |
+| Streamlit UI | http://localhost:8501 |
+| FastAPI docs (Swagger) | http://localhost:8000/docs |
+| Qdrant dashboard | http://localhost:6333/dashboard |
 
-## Optional: Live Google Calendar & Gmail OAuth 2.0 Setup
+### Try the durability demo
 
-By default, `MOCK_GOOGLE_WORKSPACE=true` in `.env` simulates invite dispatch so you can test immediately. To enable live 45-minute Google Calendar invites (with Google Meet links) and Gmail notifications:
-
-| Step | Action | Configuration / Command |
-| :--- | :--- | :--- |
-| **1. Enable APIs** | Google Cloud Console → **APIs & Services → Library** | Enable **Google Calendar API** and **Gmail API** |
-| **2. Consent Screen** | **APIs & Services → OAuth consent screen** | Select **External**, name app `HireFlow`, and add your Gmail under **Test users** |
-| **3. Create Client** | **Credentials → + Create Credentials → OAuth client ID** | Choose **Desktop app** → **Download JSON** |
-| **4. Place Secret** | Move downloaded file to project root | `mv ~/Downloads/client_secret_*.json ./credentials.json` |
-| **5. Authorize** | Generate local OAuth refresh token | `uv run python scripts/auth_google.py` |
-| **6. Go Live** | Update `.env` and restart FastAPI | Set `MOCK_GOOGLE_WORKSPACE=false` |
-
----
-
-## Testing, Observability & Evaluation Benchmarks
+With the API running, run:
 
 ```bash
-# Run automated unit & HITL durability tests
-uv run pytest -v
-
-# Run the 20-case golden evaluation suite (DeepEval Faithfulness + Citation Integrity)
-uv run python evals/run_evals.py
+uv run python run_demo.py
 ```
 
-### Evaluation Metrics Tracked
-- **Citation Integrity (`100%` target):** Deterministic check verifying every cited `chunk_id` exists in Qdrant's retrieved payload.
-- **RAG Faithfulness (DeepEval):** Evaluates grounding of strengths, gaps, and scores against retrieved rubrics and candidate resumes.
-- **Fairness Compliance (Langfuse Judge):** Audits adherence to `COMPLIANCE-002` (no penalties for career breaks) and `GITHUB-001` (no penalties for private-only enterprise GitHub profiles)[span_31](start_span)[span_31](end_span)[span_32](start_span)[span_32](end_span).
+The script starts a workflow that pauses at the HITL gate. **Restart the API server while it waits**, then press Enter: the workflow resumes from its PostgreSQL checkpoint.
 
-*(Paste your final 20-case `evals/run_evals.py` Markdown table and embed `docs/langfuse_trace.png` here after your final run.)*[span_33](start_span)[span_33](end_span)
+---
+
+## API Reference
+
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `POST` | `/workflows/start` | Runs JD parsing, RAG screening and the judge audit, then pauses for approval. Returns the evaluations. |
+| `POST` | `/workflows/resume` | Resumes a paused thread with `approved_candidate_ids`, runs interview prep and scheduling in parallel, and returns the packets and invites. |
+| `GET` | `/workflows/{thread_id}` | Reads the persisted checkpoint (paused or completed) directly from PostgreSQL. |
+
+Ready-made request bodies are in [`src/hireflow/data/seed_data_backend.json`](src/hireflow/data/seed_data_backend.json) and [`seed_data_ai_engineer.json`](src/hireflow/data/seed_data_ai_engineer.json).
+
+---
+
+## Testing & Evaluation
+
+```bash
+# Unit + integration tests (needs Qdrant with ingested docs and an LLM key)
+uv run --env-file .env pytest -v
+
+# Golden-set evaluation: recommendation accuracy, score calibration,
+# citation integrity, and DeepEval RAG faithfulness
+uv run --env-file .env python evals/run_evals.py
+```
+
+**What the tests cover** ([`tests/test_workflow.py`](tests/test_workflow.py))
+
+- Interview slots are unique and skip weekends.
+- Hybrid retrieval returns chunks with valid `chunk_id`s.
+- End to end: the workflow pauses at HITL and resumes with one approval. The checks confirm that exactly one *sent* invite exists (no leftover draft) and that a simulated GitHub 403 becomes a recorded warning instead of a crash.
+
+CI runs the offline unit test and the Docker image build on every push. The integration tests need live services and are run locally.
+
+**Evaluation dataset** ([`eval_dataset_20_cases.json`](src/hireflow/data/eval_dataset_20_cases.json))
+
+20 labelled candidates with expected recommendation, score band and required policy citations. They include fairness edge cases (career gap, private-only enterprise GitHub, invalid GitHub handle, keyword-stuffed resume, fresh grad, adjacent DevOps/Data profiles). By default, `run_evals.py` evaluates the first 5 cases to keep API cost low; adjust the slice in the script to run all 20.
+
+| Metric | How it's measured |
+| :--- | :--- |
+| Recommendation accuracy | Predicted label ∈ expected labels |
+| Score-band calibration | Score within the expected range |
+| Citation integrity | Every cited `chunk_id` was actually retrieved (deterministic) |
+| RAG faithfulness | DeepEval `FaithfulnessMetric` against the retrieved rubric + resume |
+
+---
+
+## Project Structure
+
+```
+hireflow/
+├── src/hireflow/
+│   ├── app/
+│   │   ├── main.py          # FastAPI app, lifespan, Postgres checkpointer, endpoints
+│   │   ├── graph.py         # LangGraph nodes, HITL gate, parallel fan-out, slot scheduler
+│   │   ├── state.py         # Shared graph state + Pydantic structured-output schemas
+│   │   ├── db.py            # Qdrant collection setup, ingestion, hybrid retrieval (RRF)
+│   │   ├── evaluator.py     # Citation integrity + LLM-as-a-Judge → Langfuse scores
+│   │   ├── tools.py         # GitHub profiling and invite dispatch (with retries)
+│   │   └── config.py        # Typed settings loaded from .env
+│   ├── data/                # Policy docs, JDs, 20 sample resumes, eval + seed datasets
+│   └── sql/init.sql         # Domain + audit tables
+├── ui/app.py                # Streamlit recruiter console (HITL review, checkpoint reload)
+├── scripts/                 # RAG ingestion, Google OAuth token helper
+├── mcp_servers/             # FastMCP server exposing invite booking as a tool
+├── evals/run_evals.py       # Golden-set evaluation runner
+├── tests/                   # Pytest suite
+├── run_demo.py              # CLI durability demo
+├── Dockerfile
+└── docker-compose.yml
+```
+
+All candidates, companies and emails in `src/hireflow/data/` are fictional (`@example.com`). See [`DATA_README.md`](src/hireflow/data/DATA_README.md).
+
+---
+
+## Project Status & Roadmap
+
+| Area | Status |
+| :--- | :--- |
+| LangGraph workflow, HITL, Postgres durability | ✅ Implemented |
+| Hybrid RAG, citations, LLM-as-a-Judge, Langfuse scoring | ✅ Implemented |
+| GitHub profiling with retries and graceful degradation | ✅ Implemented |
+| Interview invite dispatch | 🟡 Mocked: `tools._send_invite_sync` returns a simulated `sent` result. The OAuth token helper (`scripts/auth_google.py`) and Google SDKs are in place. |
+| Live Google Calendar (Meet link) + Gmail sending | 🔜 Planned |
+| Write `workflow_audit_logs` rows on each stage transition | 🔜 Planned |
+| Run all 20 eval cases in CI with a recorded baseline | 🔜 Planned |
+
+<details>
+<summary><b>Enabling Google OAuth (for the upcoming live dispatch)</b></summary>
+
+1. In Google Cloud Console, enable the **Google Calendar API** and the **Gmail API**.
+2. Configure the OAuth consent screen (External) and add your Gmail account as a test user.
+3. Create an OAuth client ID of type **Desktop app** and download the JSON file.
+4. Save it as `credentials.json` in the project root. It is gitignored.
+5. Run `uv run python scripts/auth_google.py` to generate `token.json`.
+
+</details>
+
+---
+
+## License
+
+[MIT](LICENSE)
