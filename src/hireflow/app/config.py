@@ -38,6 +38,10 @@ class Settings(BaseSettings):
     github_token: str = ""
     google_credentials_path: str = "credentials.json"
     google_token_path: str = "token.json"
+    # True = simulate invite dispatch (safe default). False = real Calendar + Meet + Gmail
+    # via the OAuth token created by scripts/auth_google.py.
+    mock_google_workspace: bool = True
+    interview_duration_minutes: int = 45
 
     # Tells Pydantic to read from ".env" and ignore unrelated env vars on the machine
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")

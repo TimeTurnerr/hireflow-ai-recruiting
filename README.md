@@ -35,7 +35,7 @@ The project focuses on the engineering problems that make LLM agents trustworthy
 - **Hybrid RAG over 10 internal policy documents.** Markdown is chunked by section and indexed with dense vectors (`text-embedding-3-small`) and local sparse BM25 vectors (`Qdrant/bm25` via FastEmbed). The two rankings are fused with Qdrant's native Reciprocal Rank Fusion, and every query is filtered by `job_id`.
 - **Evidence-first, citation-backed scoring.** Each evaluation must cite the exact Qdrant `chunk_id` behind it. A deterministic check rejects any citation the retriever didn't return.
 - **Inline LLM-as-a-Judge auditing.** Every screening decision is scored for faithfulness and fairness compliance (no penalties for career gaps or private-only GitHub). The scores are attached to the same Langfuse trace as the run.
-- **Fault-tolerant integrations.** GitHub profiling uses async `httpx` with `tenacity` exponential backoff, and the workflow degrades gracefully when GitHub fails. Blocking SDK calls are offloaded with `asyncio.to_thread`.
+- **Fault-tolerant integrations.** GitHub profiling uses async `httpx` with `tenacity` exponential backoff, and the workflow degrades gracefully when GitHub fails. Approved candidates get a real 45-minute Google Calendar event with a Meet link plus a Gmail invite (OAuth 2.0), sent off the event loop with `asyncio.to_thread`. Event IDs are derived from candidate + slot, so a retry can never double-book.
 
 ---
 
@@ -61,7 +61,8 @@ flowchart TD
     HITL -->|"parallel fan-out"| N4B["4b · draft_schedules<br/>deterministic slots + email drafts"]
 
     N4A <-->|"tenacity retries"| GH["GitHub REST API"]
-    N4B --> N5["5 · execute_invites<br/>invite dispatch"]
+    N4B --> N5["5 · execute_invites<br/>Calendar + Meet + Gmail"]
+    N5 <-->|"OAuth 2.0, idempotent event IDs"| GWS["Google Workspace APIs"]
 
     N4A --> END_NODE
     N5 --> END_NODE
@@ -99,7 +100,7 @@ flowchart TD
 | Persistence | PostgreSQL 16 (`AsyncPostgresSaver` checkpoints + audit schema in `sql/init.sql`) |
 | Retrieval | Qdrant, `text-embedding-3-small`, FastEmbed `Qdrant/bm25`, native RRF |
 | API & UI | FastAPI + Uvicorn, Streamlit |
-| Integrations | GitHub REST API (`httpx` + `tenacity`), Google OAuth scaffolding, FastMCP tool server |
+| Integrations | GitHub REST API (`httpx` + `tenacity`), Google Calendar (Meet) + Gmail APIs (OAuth 2.0), FastMCP tool server |
 | Observability & evals | Langfuse (traces + judge scores), DeepEval, Pytest |
 | Tooling | `uv`, Docker Compose, GitHub Actions |
 
@@ -215,7 +216,7 @@ hireflow/
 │   │   ├── state.py         # Shared graph state + Pydantic structured-output schemas
 │   │   ├── db.py            # Qdrant collection setup, ingestion, hybrid retrieval (RRF)
 │   │   ├── evaluator.py     # Citation integrity + LLM-as-a-Judge → Langfuse scores
-│   │   ├── tools.py         # GitHub profiling and invite dispatch (with retries)
+│   │   ├── tools.py         # GitHub profiling, Calendar + Meet + Gmail invite dispatch
 │   │   └── config.py        # Typed settings loaded from .env
 │   ├── data/                # Policy docs, JDs, 20 sample resumes, eval + seed datasets
 │   └── sql/init.sql         # Domain + audit tables
@@ -240,19 +241,24 @@ All candidates, companies and emails in `src/hireflow/data/` are fictional (`@ex
 | LangGraph workflow, HITL, Postgres durability | ✅ Implemented |
 | Hybrid RAG, citations, LLM-as-a-Judge, Langfuse scoring | ✅ Implemented |
 | GitHub profiling with retries and graceful degradation | ✅ Implemented |
-| Interview invite dispatch | 🟡 Mocked: `tools._send_invite_sync` returns a simulated `sent` result. The OAuth token helper (`scripts/auth_google.py`) and Google SDKs are in place. |
-| Live Google Calendar (Meet link) + Gmail sending | 🔜 Planned |
+| Live Google Calendar (Meet link) + Gmail invites, idempotent on retry | ✅ Implemented (mock mode by default; set `MOCK_GOOGLE_WORKSPACE=false` to go live) |
 | Write `workflow_audit_logs` rows on each stage transition | 🔜 Planned |
 | Run all 20 eval cases in CI with a recorded baseline | 🔜 Planned |
 
 <details>
-<summary><b>Enabling Google OAuth (for the upcoming live dispatch)</b></summary>
+<summary><b>Enabling live Google Calendar + Gmail invites</b></summary>
+
+By default `MOCK_GOOGLE_WORKSPACE=true` simulates sending. To send real invites:
+
 
 1. In Google Cloud Console, enable the **Google Calendar API** and the **Gmail API**.
 2. Configure the OAuth consent screen (External) and add your Gmail account as a test user.
 3. Create an OAuth client ID of type **Desktop app** and download the JSON file.
 4. Save it as `credentials.json` in the project root. It is gitignored.
-5. Run `uv run python scripts/auth_google.py` to generate `token.json`.
+5. Run `uv run python scripts/auth_google.py` and approve access with the test-user account. This writes `token.json` (gitignored).
+6. Set `MOCK_GOOGLE_WORKSPACE=false` in `.env` and restart the API.
+
+Each approved candidate then gets a 45-minute Calendar event with a Meet link (length set by `INTERVIEW_DURATION_MINUTES`) and a Gmail message containing the link. While the OAuth app is in *Testing* mode, Google expires the refresh token after 7 days; re-run step 5 when that happens.
 
 </details>
 
