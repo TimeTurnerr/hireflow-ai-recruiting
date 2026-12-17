@@ -27,6 +27,8 @@ services:
 
   api:
     build: .
+    # Retry if Postgres/Qdrant are still warming up on a slow first boot
+    restart: on-failure
     env_file: .env
     environment:
       # Override host-based URLs from .env with in-network service names

@@ -110,9 +110,12 @@ flowchart TD
 
 ### Prerequisites
 
-- Python 3.12 and [`uv`](https://docs.astral.sh/uv/)
+- [`uv`](https://docs.astral.sh/uv/) (installs Python 3.12 automatically)
 - Docker (for PostgreSQL and Qdrant)
-- An OpenAI-compatible API key
+- An OpenAI-compatible API key: OpenAI works as-is; for OpenRouter also set `LLM_BASE_URL=https://openrouter.ai/api/v1`
+- Free local ports **5432, 6333, 8000, 8501** (a locally installed Postgres would clash with 5432)
+
+> **First run on a new machine:** the BM25 model (`Qdrant/bm25`) downloads from Hugging Face automatically, so internet access is needed. Index the policy documents once per machine with `scripts/ingest_rag_docs.py`, because the Qdrant data stays local. Secrets are never committed: `.env`, `credentials.json` and `token.json` must be recreated on each machine. Langfuse and live Google invites are optional; without them, tracing is off and invites run in mock mode.
 
 ### Option A — Local development
 
@@ -151,13 +154,13 @@ docker compose exec api python scripts/ingest_rag_docs.py
 
 ### Try the durability demo
 
-With the API running, run:
+With the API running and the policy documents indexed, run:
 
 ```bash
 uv run python run_demo.py
 ```
 
-The script starts a workflow that pauses at the HITL gate. **Restart the API server while it waits**, then press Enter: the workflow resumes from its PostgreSQL checkpoint.
+The script starts a workflow (with a fresh `thread_id` on every run) that pauses at the HITL gate. **Restart the API server while it waits**, then press Enter: the workflow resumes from its PostgreSQL checkpoint.
 
 ---
 

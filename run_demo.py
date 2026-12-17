@@ -1,16 +1,16 @@
+import uuid
+
 import httpx
 
 BASE_URL = "http://127.0.0.1:8000"
-THREAD_ID = "demo-thread-001"
+# Unique per run: reusing a thread_id would load an old, already-finished checkpoint
+THREAD_ID = f"demo-{uuid.uuid4().hex[:8]}"
 
 payload = {
     "thread_id": THREAD_ID,
-    "job_id": "job-backend-2026",
+    # Uses the 10 policy docs indexed by scripts/ingest_rag_docs.py (run that first)
+    "job_id": "job-senior-backend-2026",
     "job_description": "Seeking a Senior Java/Python Backend Engineer with 5+ years experience in Spring Boot, Kafka, and distributed systems.",
-    "rubric_chunks": [
-        "Must have at least 4+ years of production backend experience with messaging queues like Kafka or RabbitMQ.",
-        "Strong preference for engineers who have built or maintained microservices and async APIs.",
-    ],
     "candidates": [
         {
             "candidate_id": "cand-1",
