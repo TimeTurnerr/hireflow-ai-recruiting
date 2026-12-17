@@ -1,3 +1,5 @@
+import os
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -17,6 +19,9 @@ class Settings(BaseSettings):
     llm_base_url: str = "https://api.openai.com/v1"
     llm_model: str = "gpt-4o-mini"
     embedding_model: str = "text-embedding-3-small"
+    # Caps completion length. Providers like OpenRouter reserve credit for max_tokens up front,
+    # so an uncapped request (16k default) can be rejected even with credits left.
+    llm_max_tokens: int = 2048
 
     # Qdrant Vector DB settings
     qdrant_url: str = "http://localhost:6333"
@@ -26,7 +31,8 @@ class Settings(BaseSettings):
     # Langfuse Observability (leave empty to disable tracing locally)
     langfuse_public_key: str = ""
     langfuse_secret_key: str = ""
-    langfuse_host: str = "https://cloud.langfuse.com"
+    # Region-specific, e.g. https://cloud.langfuse.com (EU) or https://us.cloud.langfuse.com (US)
+    langfuse_base_url: str = "https://cloud.langfuse.com"
 
     # External Tool Auth
     github_token: str = ""
@@ -39,3 +45,14 @@ class Settings(BaseSettings):
 
 # Singleton instance imported across the entire app
 settings = Settings()
+
+# pydantic-settings reads .env into `settings` but does NOT export it to os.environ.
+# The Langfuse SDK (get_client / CallbackHandler) reads its credentials from os.environ,
+# so mirror the validated values there. setdefault keeps any real env var taking precedence.
+for _key, _value in {
+    "LANGFUSE_PUBLIC_KEY": settings.langfuse_public_key,
+    "LANGFUSE_SECRET_KEY": settings.langfuse_secret_key,
+    "LANGFUSE_BASE_URL": settings.langfuse_base_url,
+}.items():
+    if _value:
+        os.environ.setdefault(_key, _value)

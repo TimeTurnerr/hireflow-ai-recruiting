@@ -58,6 +58,7 @@ def get_llm() -> ChatOpenAI:
         api_key=settings.llm_api_key,
         base_url=settings.llm_base_url,
         temperature=0,
+        max_tokens=settings.llm_max_tokens,
     )
 
 

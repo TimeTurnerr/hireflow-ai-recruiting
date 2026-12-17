@@ -20,6 +20,7 @@ def _get_judge_llm() -> ChatOpenAI:
         api_key=settings.llm_api_key,
         base_url=settings.llm_base_url,
         temperature=0,  # temperature=0 ensures deterministic, repeatable judging
+        max_tokens=settings.llm_max_tokens,
     )
 
 

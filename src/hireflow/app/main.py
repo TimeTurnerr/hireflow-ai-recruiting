@@ -69,7 +69,8 @@ def get_config(thread_id: str) -> dict:
     trace_id = langfuse.create_trace_id(seed=thread_id)
     return {
         "configurable": {"thread_id": thread_id, "langfuse_trace_id": trace_id},
-        "callbacks": [CallbackHandler()],
+        # Pin the LangChain root trace to the same deterministic ID the judge scores use
+        "callbacks": [CallbackHandler(trace_context={"trace_id": trace_id})],
         "metadata": {"langfuse_session_id": thread_id},
     }
 
@@ -92,6 +93,9 @@ async def start_workflow(req: StartWorkflowRequest):
         "errors": [],
     }
     result = await graph_app.ainvoke(initial_state, config=get_config(req.thread_id))
+    if settings.langfuse_public_key:
+        get_client().flush()  # Export spans closed at the HITL pause before responding
+
     return {
         "status": "interrupted_for_approval",
         "thread_id": req.thread_id,
