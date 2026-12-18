@@ -132,12 +132,23 @@ def _send_gmail(creds: Credentials, email: str, subject: str, body: str, meet_li
     return sent["id"]
 
 
-def _send_invite_sync(email: str, subject: str, body: str, slot_iso: str) -> dict:
+# RFC 2606 / 6761 reserved domains: never real inboxes, so live sends to them are skipped.
+RESERVED_EMAIL_DOMAINS = ("example.com", "example.org", "example.net")
+RESERVED_EMAIL_TLDS = (".example", ".test", ".invalid", ".localhost")
+
+
+def is_reserved_email(email: str) -> bool:
+    domain = email.rsplit("@", 1)[-1].strip().lower()
+    return domain in RESERVED_EMAIL_DOMAINS or domain.endswith(RESERVED_EMAIL_TLDS)
+
+
+def _send_invite_sync(email: str, subject: str, body: str, slot_iso: str, mock: bool | None = None) -> dict:
     """
     Synchronous worker function (where google-api-python-client Calendar + Gmail calls live).
     Kept separate so it can be offloaded to a thread pool.
     """
-    if settings.mock_google_workspace:
+    use_mock = settings.mock_google_workspace if mock is None else mock
+    if use_mock:
         return {
             "status": "sent",
             "mock": True,
@@ -145,6 +156,10 @@ def _send_invite_sync(email: str, subject: str, body: str, slot_iso: str) -> dic
             "slot": slot_iso,
             "subject": subject,
         }
+
+    if is_reserved_email(email):
+        return {"status": "skipped", "mock": False, "recipient": email, "slot": slot_iso, "subject": subject,
+                "reason": "Reserved test domain (e.g. example.com); live invite not sent."}
 
     creds = _load_google_credentials()
     event = _create_calendar_event(creds, email, subject, body, slot_iso)
@@ -164,9 +179,12 @@ def _send_invite_sync(email: str, subject: str, body: str, slot_iso: str) -> dic
 
 
 @retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=1, max=5))
-async def send_interview_invite(email: str, subject: str, body: str, slot_iso: str) -> dict:
+async def send_interview_invite(
+    email: str, subject: str, body: str, slot_iso: str, mock: bool | None = None
+) -> dict:
     """
     Non-blocking wrapper: asyncio.to_thread() runs the synchronous Google SDK
     in a background thread so FastAPI can still serve other HTTP requests concurrently.
     """
-    return await asyncio.to_thread(_send_invite_sync, email, subject, body, slot_iso)
+    # mock=None -> server default (MOCK_GOOGLE_WORKSPACE); True/False -> per-run override from the API/UI
+    return await asyncio.to_thread(_send_invite_sync, email, subject, body, slot_iso, mock)

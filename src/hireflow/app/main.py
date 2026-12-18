@@ -53,9 +53,11 @@ class StartWorkflowRequest(BaseModel):
 class ResumeWorkflowRequest(BaseModel):
     thread_id: str
     approved_candidate_ids: list[str]
+    # None = server default (MOCK_GOOGLE_WORKSPACE); True/False = per-run override (UI toggle)
+    mock_invites: bool | None = None
 
 
-def get_config(thread_id: str) -> dict:
+def get_config(thread_id: str, mock_invites: bool | None = None) -> dict:
     """
     Builds the LangGraph runtime config:
     - thread_id: tells AsyncPostgresSaver which checkpoint row to load/save.
@@ -63,12 +65,12 @@ def get_config(thread_id: str) -> dict:
       both /start, /resume, and LLM-as-a-Judge scores link to the SAME Langfuse trace.
     """
     if not settings.langfuse_public_key:
-        return {"configurable": {"thread_id": thread_id}, "callbacks": []}
+        return {"configurable": {"thread_id": thread_id, "mock_invites": mock_invites}, "callbacks": []}
 
     langfuse = get_client()
     trace_id = langfuse.create_trace_id(seed=thread_id)
     return {
-        "configurable": {"thread_id": thread_id, "langfuse_trace_id": trace_id},
+        "configurable": {"thread_id": thread_id, "langfuse_trace_id": trace_id, "mock_invites": mock_invites},
         # Pin the LangChain root trace to the same deterministic ID the judge scores use
         "callbacks": [CallbackHandler(trace_context={"trace_id": trace_id})],
         "metadata": {"langfuse_session_id": thread_id},
@@ -108,7 +110,7 @@ async def resume_workflow(req: ResumeWorkflowRequest):
     """Loads Postgres checkpoint by thread_id and resumes parallel prep + scheduling."""
     result = await graph_app.ainvoke(
         Command(resume={"approved_candidate_ids": req.approved_candidate_ids}),
-        config=get_config(req.thread_id),
+        config=get_config(req.thread_id, mock_invites=req.mock_invites),
     )
     if settings.langfuse_public_key:
         get_client().flush()

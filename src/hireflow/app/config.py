@@ -46,6 +46,9 @@ class Settings(BaseSettings):
     # via the OAuth token created by scripts/auth_google.py.
     mock_google_workspace: bool = True
     interview_duration_minutes: int = 45
+    # Sender identity used to sign interview invites (avoids "[Your Name]" placeholders)
+    recruiter_name: str = "HireFlow Recruiting Team"
+    company_name: str = "HireFlow"
 
     # Tells Pydantic to read from ".env" and ignore unrelated env vars on the machine
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")

@@ -13,6 +13,7 @@ from langchain_core.callbacks import get_usage_metadata_callback
 from langchain_openai import ChatOpenAI
 
 from hireflow.app.config import settings
+from hireflow.app.evaluator import citations_are_grounded
 from hireflow.app.graph import parse_jd_node, retrieve_rubric_for_candidate, screen_candidates_node
 
 EVAL_DATASET_PATH = Path("src/hireflow/data/eval_dataset_20_cases.json")
@@ -79,11 +80,11 @@ async def run_evaluations(limit: int | None = None, output: Path = RESULTS_PATH)
                                     async_mode=False,  # Runs sequentially instead of concurrent in-flight requests
 )
     rows = []
+    cit_totals = {"total": 0, "verbatim": 0, "reattributed": 0, "unsupported": 0}
 
     for case, ev in zip(cases, evaluations):
         # Same deterministic per-candidate retrieval the screening node used.
         retrieved = retrieve_rubric_for_candidate(job_id, jd_structured, case["resume_text"])
-        valid_chunk_ids = {c["chunk_id"] for c in retrieved}
         retrieval_context = [c["content"] for c in retrieved]
         chunk_policies = {c["chunk_id"]: set(POLICY_ID_RE.findall(c["content"])) for c in retrieved}
 
@@ -91,7 +92,10 @@ async def run_evaluations(limit: int | None = None, output: Path = RESULTS_PATH)
         low, high = case["expected_score_range"]
         score_pass = low <= ev["score"] <= high
         cited_ids = [c["chunk_id"] for c in ev.get("citations", [])]
-        cit_pass = len(cited_ids) > 0 and all(cid in valid_chunk_ids for cid in cited_ids)
+        audit = ev.get("citation_audit", {})
+        cit_pass = audit.get("unsupported", 0) == 0 and citations_are_grounded(ev.get("citations", []), retrieved)
+        for k in cit_totals:
+            cit_totals[k] += audit.get(k, 0)
 
         # Policy coverage (informational): which of the case's must-cite policy IDs
         # appear in the content of the chunks the model actually cited.
@@ -149,6 +153,9 @@ async def run_evaluations(limit: int | None = None, output: Path = RESULTS_PATH)
         f"- **Recommendation Accuracy:** {sum(r['rec_pass'] for r in rows)/n*100:.1f}%",
         f"- **Score Band Calibration:** {sum(r['score_pass'] for r in rows)/n*100:.1f}%",
         f"- **Citation Integrity:** {sum(r['cit_pass'] for r in rows)/n*100:.1f}%",
+        f"- **Citation audit (raw model output):** {cit_totals['verbatim']}/{cit_totals['total']} quotes verbatim "
+        f"from the cited chunk, {cit_totals['reattributed']} re-attributed to the correct chunk, "
+        f"{cit_totals['unsupported']} unsupported (dropped)",
         f"- **Must-Cite Policy Coverage:** {sum(r['covered'] for r in rows)/total_must*100 if total_must else 0:.1f}% (informational)",
         f"- **Mean RAG Faithfulness (DeepEval):** {sum(faiths)/len(faiths) if faiths else 0:.2f} / 1.00"
         + (f" ({n - len(faiths)} case(s) not scored)" if len(faiths) < n else ""),

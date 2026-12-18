@@ -261,6 +261,8 @@ By default `MOCK_GOOGLE_WORKSPACE=true` simulates sending. To send real invites:
 5. Run `uv run python scripts/auth_google.py` and approve access with the test-user account. This writes `token.json` (gitignored).
 6. Set `MOCK_GOOGLE_WORKSPACE=false` in `.env` and restart the API.
 
+Or leave the server in mock mode and choose per run: the Streamlit approval screen has a **Send real invites** toggle. It is off by default and needs a confirmation tick. API clients can send `"mock_invites": false` with `POST /workflows/resume`. In live mode, reserved test addresses such as `@example.com` are skipped automatically, and a failed send marks that invite `failed` without stopping the workflow.
+
 Each approved candidate then gets a 45-minute Calendar event with a Meet link (length set by `INTERVIEW_DURATION_MINUTES`) and a Gmail message containing the link. While the OAuth app is in *Testing* mode, Google expires the refresh token after 7 days; re-run step 5 when that happens.
 
 </details>

@@ -1,4 +1,5 @@
 import logging
+import re
 from langchain_core.runnables import RunnableConfig
 from langchain_openai import ChatOpenAI
 from langfuse import get_client
@@ -10,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 from hireflow.app.config import settings
 from hireflow.app.db import hybrid_retrieve
-from hireflow.app.evaluator import evaluate_and_log_to_langfuse
+from hireflow.app.evaluator import evaluate_and_log_to_langfuse, ground_citations
 from hireflow.app.state import (
     HireFlowState,
     CandidateEvaluation,
@@ -144,6 +145,36 @@ def calibrate_score(evaluation: dict) -> dict:
     return calibrated
 
 
+_PLACEHOLDER = re.compile(r"\[(?:your|company|recruiter|insert|name|position|contact)[^\]]*\]", re.IGNORECASE)
+
+
+def strip_placeholders(invite: dict) -> dict:
+    """Safety net: removes template placeholders the LLM may still emit and guarantees a signature."""
+    body = invite.get("email_body", "")
+    lines = [ln for ln in body.splitlines() if not _PLACEHOLDER.fullmatch(ln.strip())]
+    body = _PLACEHOLDER.sub("", "\n".join(lines)).rstrip()
+    if settings.recruiter_name not in body:
+        body += f"\n\nBest regards,\n{settings.recruiter_name}\n{settings.company_name}"
+    return {**invite, "email_body": body}
+
+
+def ground_github_highlights(packet: dict, gh_data: dict) -> dict:
+    """Drops any highlight that does not name a repo we actually fetched; falls back to a
+    deterministic summary of the real repos (or an explicit 'no data' note per GITHUB-001)."""
+    repos = gh_data.get("repos", [])
+    names = [r["name"].lower() for r in repos if r.get("name")]
+    kept = [h for h in packet.get("github_highlights", []) if any(n in h.lower() for n in names)]
+    if not kept and repos:
+        kept = [
+            f"{r['name']} ({r.get('language') or 'n/a'}, {r.get('stars', 0)} stars): "
+            f"{r.get('description') or 'no description'}"
+            for r in repos[:3]
+        ]
+    if not repos:
+        kept = ["No public GitHub data available (not a negative signal per GITHUB-001)."]
+    return {**packet, "github_highlights": kept}
+
+
 class ParsedJD(BaseModel):
     role_title: str
     must_have_skills: list[str]
@@ -234,6 +265,11 @@ async def screen_candidates_node(state: HireFlowState, config: RunnableConfig) -
 
             STRICT CITATION RULE:
             - Copy the exact `chunk_id` UUID string verbatim from `[chunk_id=...]` below.
+            - Each `quote` MUST be copied word-for-word from the text of THAT SAME chunk (the text right
+              after its own [chunk_id=...] label). Never pair a chunk_id with text from another chunk.
+              Copy one exact sentence or bullet; do not paraphrase, shorten lists or merge sentences.
+            - Quotes may ONLY come from the COMPANY RUBRIC chunks below. NEVER quote these instructions
+              (e.g. the CALIBRATION RULES above are guidance for you, not citable company policy).
             - Cite 3-5 chunks: ALWAYS the scoring-guidelines chunk (RUBRIC-BE-006), plus every chunk
               whose Policy ID you applied (experience threshold, stack, database, messaging,
               reliability, GitHub, career-gap/compliance, culture).
@@ -248,6 +284,7 @@ async def screen_candidates_node(state: HireFlowState, config: RunnableConfig) -
 
 
         ev_dict = calibrate_score(result.model_dump())
+        ev_dict["citations"], ev_dict["citation_audit"] = ground_citations(ev_dict["citations"], rubric_chunks)
         evaluations.append(ev_dict)
 
         await evaluate_and_log_to_langfuse(
@@ -311,12 +348,16 @@ async def prep_interviews_node(state: HireFlowState) -> dict:
 
         packet = await llm.ainvoke(
             f"""Create 3 tailored technical interview questions and GitHub highlights.
+            - Questions: tailored to the role and the resume.
+            - github_highlights: ONLY facts present in GitHub Data below. Every highlight MUST name the
+              exact repository it refers to. Never infer highlights from the resume. If GitHub Data has
+              no repos, return an empty list.
             Candidate ID: {cand['candidate_id']}
             Role: {state['jd_structured']}
             Resume: {cand['resume_text']}
             GitHub Data: {gh_data}"""
         )
-        packets.append(packet.model_dump())
+        packets.append(ground_github_highlights(packet.model_dump(), gh_data))
 
     return {"interview_packets": packets, "errors": errors}
 
@@ -342,28 +383,44 @@ async def draft_schedules_node(state: HireFlowState) -> dict:
             Candidate ID: {cand['candidate_id']}
             Role: {state['jd_structured']['role_title']}
             Proposed Slot: {slot_iso}
+            Sign the email as: {settings.recruiter_name}, {settings.company_name}
+            Do NOT use any bracketed placeholders such as [Your Name] or [Company].
             Set status to 'draft'."""
         )
-        invites.append(invite.model_dump())
+        invites.append(strip_placeholders(invite.model_dump()))
 
     return {"scheduled_invites": invites}
 
 
 # NODE 5: Execution Agent (Runs after 4b)
-async def execute_invites_node(state: HireFlowState) -> dict:
-    """Dispatches the drafted invites via Google Calendar + Gmail."""
-    sent_invites = []
+async def execute_invites_node(state: HireFlowState, config: RunnableConfig) -> dict:
+    """Dispatches the drafted invites via Google Calendar + Gmail.
+    `configurable.mock_invites` (set per resume request, e.g. by the UI toggle) overrides the
+    server default MOCK_GOOGLE_WORKSPACE. A failed send marks that invite 'failed' without
+    crashing the workflow."""
+    mock = config.get("configurable", {}).get("mock_invites")
+    sent_invites, errors = [], []
     for inv in state["scheduled_invites"]:
-        res = await send_interview_invite(
-            email=inv["email"],
-            subject=inv["email_subject"],
-            body=inv["email_body"],
-            slot_iso=inv["proposed_slot_iso"],
-        )
         inv_copy = dict(inv)
-        inv_copy["status"] = res["status"]
+        try:
+            res = await send_interview_invite(
+                email=inv["email"],
+                subject=inv["email_subject"],
+                body=inv["email_body"],
+                slot_iso=inv["proposed_slot_iso"],
+                mock=mock,
+            )
+            inv_copy["status"] = res["status"]
+            inv_copy["delivery"] = "mock" if res.get("mock") else "live"
+            for key in ("meet_link", "calendar_link", "reason"):
+                if res.get(key):
+                    inv_copy[key] = res[key]
+        except Exception as e:
+            logger.warning("[execute_invites] Sending to %s failed: %s", inv["email"], e)
+            inv_copy["status"], inv_copy["delivery"] = "failed", "live"
+            errors.append(f"Invite to {inv['email']} failed: {e}")
         sent_invites.append(inv_copy)
-    return {"scheduled_invites": sent_invites}
+    return {"scheduled_invites": sent_invites, "errors": errors}
 
 
 def build_hireflow_graph(checkpointer):

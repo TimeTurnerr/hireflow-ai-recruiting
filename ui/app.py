@@ -74,11 +74,17 @@ def start_screening_workflow(api_url: str, payload: dict) -> dict:
     return resp.json()
 
 
-def resume_screening_workflow(api_url: str, thread_id: str, approved_ids: list[str]) -> dict:
+def resume_screening_workflow(
+    api_url: str, thread_id: str, approved_ids: list[str], mock_invites: bool = True
+) -> dict:
     """Calls POST /workflows/resume -> sends Command(resume=...) to LangGraph."""
     resp = httpx.post(
         f"{api_url}/workflows/resume",
-        json={"thread_id": thread_id, "approved_candidate_ids": approved_ids},
+        json={
+            "thread_id": thread_id,
+            "approved_candidate_ids": approved_ids,
+            "mock_invites": mock_invites,
+        },
         timeout=120.0,
     )
     resp.raise_for_status()
@@ -283,15 +289,35 @@ elif st.session_state.stage == "hitl":
                         f"— *{cit['source_name']}* (`chunk_id: {cit['chunk_id']}`)"
                     )
 
+    # Invite delivery mode: mock by default; live needs an explicit confirmation
+    st.divider()
+    live_invites = st.toggle(
+        "Send real invites (Google Calendar + Meet + Gmail)",
+        value=False,
+        help="Off = mock mode: invites are drafted and logged, nothing is sent.",
+    )
+    live_confirmed = True
+    if live_invites:
+        st.warning(
+            "Live mode creates real Calendar events with Meet links and emails each approved "
+            "candidate from the Google account in token.json. Reserved test addresses "
+            "(e.g. @example.com) are skipped automatically."
+        )
+        live_confirmed = st.checkbox("I confirm the approved candidates' email addresses are real and expecting this invite.")
+    else:
+        st.caption("Mock mode: invites are drafted but not sent.")
+
     if st.button(
-        f"Approve Selected ({len(approved_ids)}) & Resume Workflow",
+        f"Approve Selected ({len(approved_ids)}) & Resume Workflow"
+        + (" (LIVE invites)" if live_invites else ""),
         type="primary",
         use_container_width=True,
+        disabled=not live_confirmed,
     ):
         with st.spinner("Resuming from Postgres checkpoint → Parallel GitHub Prep & Scheduling..."):
             try:
                 data = resume_screening_workflow(
-                    api_url, st.session_state.thread_id, approved_ids
+                    api_url, st.session_state.thread_id, approved_ids, mock_invites=not live_invites
                 )
                 st.session_state.final_result = data
                 st.session_state.stage = "completed"
@@ -332,7 +358,12 @@ elif st.session_state.stage == "completed":
                 st.markdown(
                     f"**To:** {inv['email']} | **Slot:** `{inv['proposed_slot_iso']}` | "
                     f"**Status:** `{inv['status'].upper()}`"
+                    + (f" ({inv['delivery'].upper()})" if inv.get("delivery") else "")
                 )
+                if inv.get("meet_link"):
+                    st.markdown(f"**Meet:** {inv['meet_link']}")
+                if inv.get("reason"):
+                    st.caption(inv["reason"])
                 st.markdown(f"**Subject:** {inv['email_subject']}")
                 st.text(inv["email_body"])
 

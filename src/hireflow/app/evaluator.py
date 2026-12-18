@@ -1,4 +1,5 @@
 import logging
+import re
 from langchain_openai import ChatOpenAI
 from langfuse import get_client
 from pydantic import BaseModel, Field
@@ -12,6 +13,63 @@ class JudgeVerdict(BaseModel):
     faithfulness_score: float = Field(ge=0.0, le=1.0)  # 1.0 = zero hallucinations
     fairness_compliant: bool                           # True = followed COMPLIANCE-002
     reasoning: str                                     # Short audit explanation for Langfuse
+
+
+_QUOTE_SPLIT = re.compile(r"\.\.\.|\u2026")
+_MD_NOISE = re.compile(r"[*`_#>]+")
+_BULLET = re.compile(r"(?m)^\s*(?:[-+]|\d+\.)\s+")
+_SPACES = re.compile(r"\s+")
+_CHAR_MAP = str.maketrans({"\u2013": "-", "\u2014": "-", "\u2018": "'", "\u2019": "'",
+                           "\u201c": '"', "\u201d": '"'})
+
+
+def _normalize(text: str) -> str:
+    """Lowercase, unify dashes/quotes, drop markdown markers, collapse whitespace."""
+    text = _BULLET.sub(" ", text.translate(_CHAR_MAP).lower())  # list markers between lines
+    text = _MD_NOISE.sub("", text)
+    return _SPACES.sub(" ", text).strip().strip('"').strip().rstrip(".;:,").strip()
+
+
+def citation_is_grounded(citation: dict, chunks_by_id: dict[str, dict]) -> bool:
+    """A citation is grounded only if its chunk_id was really retrieved AND its quote appears
+    verbatim (after normalization) in THAT chunk. Ellipses may join verbatim fragments."""
+    chunk = chunks_by_id.get(citation.get("chunk_id", ""))
+    if chunk is None:
+        return False
+    content = _normalize(chunk["content"])
+    fragments = [_normalize(f) for f in _QUOTE_SPLIT.split(citation.get("quote", ""))]
+    fragments = [f for f in fragments if f]
+    return bool(fragments) and sum(map(len, fragments)) >= 15 and all(f in content for f in fragments)
+
+
+def ground_citations(citations: list[dict], retrieved_chunks: list[dict]) -> tuple[list[dict], dict]:
+    """Repairs citation labels instead of trusting them.
+    - verbatim in the cited chunk      -> kept as is
+    - verbatim in another retrieved chunk -> chunk_id/source_name corrected ("reattributed")
+    - verbatim in no retrieved chunk   -> dropped as unsupported (paraphrased or fabricated)
+    Returns (repaired_citations, audit_counts)."""
+    chunks_by_id = {c["chunk_id"]: c for c in retrieved_chunks}
+    repaired, audit = [], {"total": len(citations), "verbatim": 0, "reattributed": 0, "unsupported": 0}
+    for cit in citations:
+        if citation_is_grounded(cit, chunks_by_id):
+            audit["verbatim"] += 1
+            repaired.append(cit)
+            continue
+        match = next((c for c in retrieved_chunks
+                      if citation_is_grounded({**cit, "chunk_id": c["chunk_id"]}, chunks_by_id)), None)
+        if match:
+            audit["reattributed"] += 1
+            repaired.append({**cit, "chunk_id": match["chunk_id"], "source_name": match["source_name"]})
+        else:
+            audit["unsupported"] += 1
+            audit.setdefault("unsupported_quotes", []).append(cit.get("quote", ""))
+    return repaired, audit
+
+
+def citations_are_grounded(citations: list[dict], retrieved_chunks: list[dict]) -> bool:
+    """Passes only if there is at least one citation and EVERY citation is grounded."""
+    chunks_by_id = {c["chunk_id"]: c for c in retrieved_chunks}
+    return bool(citations) and all(citation_is_grounded(c, chunks_by_id) for c in citations)
 
 
 def _get_judge_llm() -> ChatOpenAI:
@@ -38,11 +96,13 @@ async def evaluate_and_log_to_langfuse(
     3. judge_fairness_compliance (BOOLEAN) - LLM-as-a-Judge anti-bias check.
     """
     # --- Layer 1: Deterministic Citation Integrity Check ---
-    # Extract the exact UUIDs Qdrant returned vs. the UUIDs the LLM claimed to cite
-    valid_ids = {c["chunk_id"] for c in retrieved_chunks}
+    # Passes ONLY if no quote was unsupported (fabricated/paraphrased) and every remaining citation
+    # is verbatim from the chunk it names (labels were repaired upstream by ground_citations)
     cited_ids = [c["chunk_id"] for c in evaluation.get("citations", [])]
-    # Passes ONLY if at least 1 citation exists AND every cited UUID is genuinely in valid_ids
-    citation_valid = len(cited_ids) > 0 and all(cid in valid_ids for cid in cited_ids)
+    audit = evaluation.get("citation_audit", {})
+    citation_valid = audit.get("unsupported", 0) == 0 and citations_are_grounded(
+        evaluation.get("citations", []), retrieved_chunks
+    )
 
     # --- Layer 2: LLM-as-a-Judge Audit ---
     judge = _get_judge_llm().with_structured_output(JudgeVerdict)
