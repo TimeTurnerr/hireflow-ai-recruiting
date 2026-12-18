@@ -2,11 +2,14 @@ import argparse
 import asyncio
 import json
 import re
+import time
 from datetime import date
 from pathlib import Path
+from unittest.mock import AsyncMock, patch
 from deepeval.metrics import FaithfulnessMetric
 from deepeval.models.base_model import DeepEvalBaseLLM
 from deepeval.test_case import LLMTestCase
+from langchain_core.callbacks import get_usage_metadata_callback
 from langchain_openai import ChatOpenAI
 
 from hireflow.app.config import settings
@@ -20,7 +23,7 @@ POLICY_ID_RE = re.compile(r"\b(?:RUBRIC-[A-Z]+-\d{3}|GITHUB-\d{3}|COMPLIANCE-\d{
 class EnvOpenAIModel(DeepEvalBaseLLM):
     def __init__(self):
         self.model = ChatOpenAI(
-            model=settings.llm_model,
+            model=settings.llm_judge_model or settings.llm_model,
             api_key=settings.llm_api_key,
             base_url=settings.llm_base_url,
             temperature=0,
@@ -37,7 +40,7 @@ class EnvOpenAIModel(DeepEvalBaseLLM):
         return (await self.model.ainvoke(prompt)).content
 
     def get_model_name(self) -> str:
-        return settings.llm_model
+        return settings.llm_judge_model or settings.llm_model
 
 
 async def run_evaluations(limit: int | None = None, output: Path = RESULTS_PATH):
@@ -56,10 +59,20 @@ async def run_evaluations(limit: int | None = None, output: Path = RESULTS_PATH)
     jd_structured = (await parse_jd_node(base_state))["jd_structured"]
 
 
-    screen_out = await screen_candidates_node(
-        {**base_state, "jd_structured": jd_structured},
-        config={"configurable": {"langfuse_trace_id": ""}},
-    )
+    # Time and meter ONLY the screening step (judge calls happen later, outside this block).
+    started = time.perf_counter()
+    # The in-graph Langfuse judge is stubbed here: DeepEval scores faithfulness below, and this
+    # keeps the latency/token numbers measuring the screening model alone.
+    with get_usage_metadata_callback() as usage_cb, patch(
+        "hireflow.app.graph.evaluate_and_log_to_langfuse", new=AsyncMock(return_value={})
+    ):
+        screen_out = await screen_candidates_node(
+            {**base_state, "jd_structured": jd_structured},
+            config={"configurable": {"langfuse_trace_id": ""}},
+        )
+    screen_seconds = time.perf_counter() - started
+    tokens_in = sum(u.get("input_tokens", 0) for u in usage_cb.usage_metadata.values())
+    tokens_out = sum(u.get("output_tokens", 0) for u in usage_cb.usage_metadata.values())
     evaluations = screen_out["evaluations"]
 
     metric = FaithfulnessMetric(threshold=0.7, model=EnvOpenAIModel(), include_reason=False,
@@ -119,7 +132,8 @@ async def run_evaluations(limit: int | None = None, output: Path = RESULTS_PATH)
     lines = [
         f"### HireFlow {n}-Case Evaluation Results",
         "",
-        f"_Model: `{settings.llm_model}` · Date: {date.today().isoformat()} · Dataset: `{EVAL_DATASET_PATH.name}`_",
+        f"_Screening model: `{settings.llm_model}` · Judge: `{settings.llm_judge_model or settings.llm_model}` · "
+        f"Date: {date.today().isoformat()} · Dataset: `{EVAL_DATASET_PATH.name}`_",
         "",
         "| Case | Candidate | Edge case | Score (expected) | Rec | Rec Match | Score Band | Valid Citations | Policy Coverage | Faithfulness |",
         "|---|---|---|---|---|---|---|---|---|---|",
@@ -138,6 +152,9 @@ async def run_evaluations(limit: int | None = None, output: Path = RESULTS_PATH)
         f"- **Must-Cite Policy Coverage:** {sum(r['covered'] for r in rows)/total_must*100 if total_must else 0:.1f}% (informational)",
         f"- **Mean RAG Faithfulness (DeepEval):** {sum(faiths)/len(faiths) if faiths else 0:.2f} / 1.00"
         + (f" ({n - len(faiths)} case(s) not scored)" if len(faiths) < n else ""),
+        f"- **Screening latency:** {screen_seconds / n:.1f}s per candidate ({screen_seconds:.0f}s total)",
+        f"- **Screening tokens:** {tokens_in:,} in / {tokens_out:,} out"
+        + ("" if tokens_in else " (provider did not report usage)"),
     ]
     report = "\n".join(lines) + "\n"
     print("\n" + report)
@@ -149,5 +166,15 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Run the HireFlow screening benchmark.")
     parser.add_argument("--limit", type=int, default=None, help="Only run the first N cases (default: all).")
     parser.add_argument("--output", type=Path, default=RESULTS_PATH, help="Markdown results file.")
+    parser.add_argument("--model", help="Override the screening model (LLM_MODEL) for this run.")
+    parser.add_argument("--judge-model", help="Override the judge model (LLM_JUDGE_MODEL) for this run.")
+    parser.add_argument("--max-tokens", type=int,
+                        help="Override LLM_MAX_TOKENS (reasoning models need more headroom).")
     args = parser.parse_args()
+    if args.max_tokens:
+        settings.llm_max_tokens = args.max_tokens
+    if args.model:
+        settings.llm_model = args.model
+    if args.judge_model:
+        settings.llm_judge_model = args.judge_model
     asyncio.run(run_evaluations(limit=args.limit, output=args.output))

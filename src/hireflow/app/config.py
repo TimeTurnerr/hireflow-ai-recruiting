@@ -18,6 +18,10 @@ class Settings(BaseSettings):
     # Changing llm_base_url lets you switch from OpenAI to OpenRouter or local Ollama/vLLM
     llm_base_url: str = "https://api.openai.com/v1"
     llm_model: str = "gpt-4o-mini"
+    # LLM-as-a-Judge model. Kept separate from the screening model so a model never grades
+    # its own output and judge scores stay comparable when the screener changes.
+    # Empty = fall back to llm_model.
+    llm_judge_model: str = ""
     embedding_model: str = "text-embedding-3-small"
     # Caps completion length. Providers like OpenRouter reserve credit for max_tokens up front,
     # so an uncapped request (16k default) can be rejected even with credits left.
