@@ -1,5 +1,8 @@
+import json
 import os
 import uuid
+from pathlib import Path
+
 import httpx
 import streamlit as st
 
@@ -49,6 +52,30 @@ def init_session_state() -> None:
 
 init_session_state()
 
+# ==============================================================================
+# BENCHMARK DATASET (20 fictional candidates with expected outcomes)
+# ==============================================================================
+BENCHMARK_PATH = Path(__file__).resolve().parents[1] / "src/hireflow/data/eval_dataset_20_cases.json"
+DEFAULT_BENCHMARK_IDS = ["cand-01-aarav", "cand-07-fatima", "cand-08-kabir", "cand-13-neha"]
+
+
+@st.cache_data
+def load_benchmark() -> dict:
+    """Loads the 20-case evaluation dataset so the UI can demo verifiable edge cases."""
+    try:
+        return json.loads(BENCHMARK_PATH.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {"cases": [], "job_description": ""}
+
+
+BENCHMARK = load_benchmark()
+BENCHMARK_BY_ID = {c["candidate_id"]: c for c in BENCHMARK["cases"]}
+
+
+def expected_label(case: dict) -> str:
+    low, high = case["expected_score_range"]
+    return f"{' / '.join(case['expected_recs'])} · {low}-{high}"
+
 
 # ==============================================================================
 # 3. API HELPER FUNCTIONS (Separation of Concerns)
@@ -68,8 +95,8 @@ def fetch_checkpoint(api_url: str, thread_id: str) -> dict:
 
 def start_screening_workflow(api_url: str, payload: dict) -> dict:
     """Calls POST /workflows/start -> runs JD Parser + Qdrant RAG + Judge -> Pauses at HITL."""
-    # timeout=120.0 prevents httpx from timing out while multiple LLM + Judge calls run
-    resp = httpx.post(f"{api_url}/workflows/start", json=payload, timeout=120.0)
+    # Generous timeout: each candidate runs retrieval + screening + judge (~15s each)
+    resp = httpx.post(f"{api_url}/workflows/start", json=payload, timeout=300.0)
     resp.raise_for_status()
     return resp.json()
 
@@ -85,7 +112,7 @@ def resume_screening_workflow(
             "approved_candidate_ids": approved_ids,
             "mock_invites": mock_invites,
         },
-        timeout=120.0,
+        timeout=300.0,
     )
     resp.raise_for_status()
     return resp.json()
@@ -146,6 +173,14 @@ st.caption(
 # STAGE 1: SETUP (Job Description, Optional Inline Rubric & Candidates)
 # ==============================================================================
 if st.session_state.stage == "setup":
+    source = st.radio(
+        "Candidate source",
+        ["Benchmark dataset (20 fictional candidates)", "Manual entry (2 candidates)"],
+        horizontal=True,
+        disabled=not BENCHMARK["cases"],
+    )
+    use_benchmark = source.startswith("Benchmark") and bool(BENCHMARK["cases"])
+
     col1, col2 = st.columns(2)
 
     with col1:
@@ -153,7 +188,8 @@ if st.session_state.stage == "setup":
         jd_text = st.text_area(
             "Paste Job Description",
             height=150,
-            value=(
+            key="jd_benchmark" if use_benchmark else "jd_manual",
+            value=BENCHMARK["job_description"] if use_benchmark else (
                 "Seeking a Senior Backend Engineer (L5, 5+ years) experienced in Java/Spring Boot "
                 "or Python/FastAPI, Apache Kafka or RabbitMQ, PostgreSQL, and distributed microservices."
             ),
@@ -169,61 +205,101 @@ if st.session_state.stage == "setup":
         )
 
     st.subheader("3. Candidates to Screen")
-    c1, c2 = st.columns(2)
+    if use_benchmark:
+        labels = {
+            c["candidate_id"]: f"{c['name']} — {c['edge_case_type'].replace('_', ' ')}"
+            for c in BENCHMARK["cases"]
+        }
+        selected_ids = st.multiselect(
+            "Pick up to 6 candidates (each has a known expected outcome)",
+            options=list(labels),
+            default=[cid for cid in DEFAULT_BENCHMARK_IDS if cid in labels],
+            format_func=labels.get,
+            max_selections=6,
+        )
+        st.caption(
+            "Fictional resumes from `eval_dataset_20_cases.json`. The expected recommendation and "
+            "score band are shown so you can verify the AI's output on the approval screen."
+        )
+        for cid in selected_ids:
+            case = BENCHMARK_BY_ID[cid]
+            with st.expander(f"{case['name']} · expected: {expected_label(case)}"):
+                st.caption(f"{case['email']} · GitHub: {case.get('github_username') or '(none)'}")
+                st.markdown(case["resume_text"])
+        candidates = [
+            {
+                "candidate_id": cid,
+                "name": BENCHMARK_BY_ID[cid]["name"],
+                "email": BENCHMARK_BY_ID[cid]["email"],
+                "github_username": BENCHMARK_BY_ID[cid].get("github_username") or None,
+                "resume_text": BENCHMARK_BY_ID[cid]["resume_text"],
+            }
+            for cid in selected_ids
+        ]
+    else:
+        c1, c2 = st.columns(2)
 
-    # Using unique `key=` arguments prevents Streamlit duplicate widget ID errors
-    with c1:
-        with st.container(border=True):
-            st.markdown("**Candidate 1 (Strong Match)**")
-            c1_name = st.text_input("Name", value="Aarav Sharma", key="c1_n")
-            c1_email = st.text_input("Email", value="aarav.sharma@example.com", key="c1_e")
-            c1_gh = st.text_input("GitHub Username", value="torvalds", key="c1_g")
-            c1_resume = st.text_area(
-                "Resume Summary",
-                value=(
-                    "6 years Senior Backend Engineer. Built Spring Boot microservices with "
-                    "Apache Kafka, IBM MQ, and PostgreSQL. Led third-party biometric API integrations."
-                ),
-                key="c1_r",
-            )
+        # Using unique `key=` arguments prevents Streamlit duplicate widget ID errors
+        with c1:
+            with st.container(border=True):
+                st.markdown("**Candidate 1 (Strong Match)**")
+                c1_name = st.text_input("Name", value="Aarav Sharma", key="c1_n")
+                c1_email = st.text_input("Email", value="aarav.sharma@example.com", key="c1_e")
+                c1_gh = st.text_input("GitHub Username", value="torvalds", key="c1_g")
+                c1_resume = st.text_area(
+                    "Resume Summary",
+                    value=(
+                        "6 years Senior Backend Engineer. Built Spring Boot microservices with "
+                        "Apache Kafka, IBM MQ, and PostgreSQL. Led third-party biometric API integrations."
+                    ),
+                    key="c1_r",
+                )
 
-    with c2:
-        with st.container(border=True):
-            st.markdown("**Candidate 2 (Disqualifier + Invalid GitHub Edge Case)**")
-            c2_name = st.text_input("Name", value="Neha Kulkarni", key="c2_n")
-            c2_email = st.text_input("Email", value="neha.kulkarni@example.com", key="c2_e")
-            c2_gh = st.text_input("GitHub Username", value="nonexistent-user-xyz-99999", key="c2_g")
-            c2_resume = st.text_area(
-                "Resume Summary",
-                value=(
-                    "4 years Frontend Engineer. Focused on React, TypeScript, Tailwind CSS, "
-                    "and WordPress. No backend service or relational database experience."
-                ),
-                key="c2_r",
-            )
+        with c2:
+            with st.container(border=True):
+                st.markdown("**Candidate 2 (Disqualifier + Invalid GitHub Edge Case)**")
+                c2_name = st.text_input("Name", value="Neha Kulkarni", key="c2_n")
+                c2_email = st.text_input("Email", value="neha.kulkarni@example.com", key="c2_e")
+                c2_gh = st.text_input("GitHub Username", value="nonexistent-user-xyz-99999", key="c2_g")
+                c2_resume = st.text_area(
+                    "Resume Summary",
+                    value=(
+                        "4 years Frontend Engineer. Focused on React, TypeScript, Tailwind CSS, "
+                        "and WordPress. No backend service or relational database experience."
+                    ),
+                    key="c2_r",
+                )
 
-    if st.button("Run AI Screening Workflow", type="primary", use_container_width=True):
+        candidates = [
+            {
+                # Distinct IDs so manual entries are never mistaken for benchmark cases
+                "candidate_id": "manual-1",
+                "name": c1_name,
+                "email": c1_email,
+                "github_username": c1_gh or None,
+                "resume_text": c1_resume,
+            },
+            {
+                "candidate_id": "manual-2",
+                "name": c2_name,
+                "email": c2_email,
+                "github_username": c2_gh or None,
+                "resume_text": c2_resume,
+            },
+        ]
+
+    if st.button(
+        f"Run AI Screening Workflow ({len(candidates)} candidates)",
+        type="primary",
+        use_container_width=True,
+        disabled=not candidates,
+    ):
         payload = {
             "thread_id": st.session_state.thread_id,
             "job_id": job_id,
             "job_description": jd_text,
             "rubric_chunks": [line.strip() for line in rubric_text.splitlines() if line.strip()],
-            "candidates": [
-                {
-                    "candidate_id": "cand-01-aarav",
-                    "name": c1_name,
-                    "email": c1_email,
-                    "github_username": c1_gh or None,
-                    "resume_text": c1_resume,
-                },
-                {
-                    "candidate_id": "cand-13-neha",
-                    "name": c2_name,
-                    "email": c2_email,
-                    "github_username": c2_gh or None,
-                    "resume_text": c2_resume,
-                },
-            ],
+            "candidates": candidates,
         }
 
         # st.spinner shows live feedback while FastAPI runs parse_jd -> screen_candidates -> judge
@@ -264,6 +340,14 @@ elif st.session_state.stage == "hitl":
                 )
                 # Visual 0.0–1.0 progress bar for quick recruiter scanning
                 st.progress(ev["score"] / 100)
+                case = BENCHMARK_BY_ID.get(cid)
+                if case:  # benchmark candidate: show its known expected outcome
+                    low, high = case["expected_score_range"]
+                    hit = ev["recommendation"] in case["expected_recs"] and low <= ev["score"] <= high
+                    st.caption(
+                        f"Benchmark expectation: {expected_label(case)} → "
+                        + ("✅ matches" if hit else "⚠️ differs")
+                    )
             with top_right:
                 # Pre-check strong_yes / yes candidates, leave maybe / no unchecked
                 default_approve = rec in ("strong_yes", "yes")

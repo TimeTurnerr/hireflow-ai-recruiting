@@ -1,5 +1,5 @@
 # Fatima Khan
-**Email:** fatima.khan@example.com | **GitHub:** fatima-k | **Experience:** 5.5 Years (1-year family sabbatical in 2024)
+**Email:** fatima.khan@example.com | **GitHub:** fatimakhan-demo-0000 | **Experience:** 5.5 Years (1-year family sabbatical in 2024)
 
 ## Summary
 Senior Python & Java Backend Engineer with 5.5 years of production experience in distributed APIs, PostgreSQL, and Apache Kafka.

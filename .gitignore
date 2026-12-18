@@ -33,3 +33,9 @@ Thumbs.db
 
 # Private roadmap / working notes
 nextsteps.md
+
+# macOS metadata
+.DS_Store
+# Raw (unredacted) screenshots; only the curated docs/screenshots/ set and docs/langfuse_trace.png are published
+docs/ui_*.png
+docs/langfuse_trace_*.png

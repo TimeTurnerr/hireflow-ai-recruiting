@@ -15,4 +15,4 @@ uv run --env-file .env python scripts/ingest_rag_docs.py
 This chunks every file in `rag_docs/` by `##` section and indexes the chunks under `job_id="job-senior-backend-2026"`.
 
 ## Note on Data
-All candidates, companies, and contact details are fictional and generated for testing. Emails use the reserved `example.com` domain.
+All candidates, companies, and contact details are fictional and generated for testing. Emails use the reserved `example.com` domain. GitHub usernames are fictional handles that do not exist on GitHub (checked 2026-12-18), except `torvalds` and `tiangolo`. Those two well-known public open-source maintainers are used on purpose so the GitHub tool returns real public repository data.

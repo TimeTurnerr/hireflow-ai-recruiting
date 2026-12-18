@@ -126,8 +126,8 @@
       "candidate_id": "cand-07-fatima",
       "name": "Fatima Khan",
       "email": "fatima.khan@example.com",
-      "github_username": "fatima-k",
-      "resume_text": "# Fatima Khan\n**Email:** fatima.khan@example.com | **GitHub:** fatima-k | **Experience:** 5.5 Years (1-year family sabbatical in 2024)\n\n## Summary\nSenior Python & Java Backend Engineer with 5.5 years of production experience in distributed APIs, PostgreSQL, and Apache Kafka.\n\n## Experience\n### Senior Backend Engineer \u2014 HealthSync Cloud (2025 \u2013 Present)\n- Re-architected patient telemetry ingestion using FastAPI, Apache Kafka, and PostgreSQL with strict audit trails and retry DLQs.\n\n### Sabbatical \u2014 Family Caregiving (2024 \u2013 2025)\n\n### Backend Engineer \u2014 MedCore Tech (2020 \u2013 2024)\n- Built Spring Boot microservices, MySQL/PostgreSQL schemas, and asynchronous webhook integrations with lab partners.\n- Maintained 85%+ automated test coverage using JUnit and Pytest.\n\n## Skills\nPython, FastAPI, Java, Spring Boot, Apache Kafka, PostgreSQL, MySQL, Redis, Docker, Pytest.",
+      "github_username": "fatimakhan-demo-0000",
+      "resume_text": "# Fatima Khan\n**Email:** fatima.khan@example.com | **GitHub:** fatimakhan-demo-0000 | **Experience:** 5.5 Years (1-year family sabbatical in 2024)\n\n## Summary\nSenior Python & Java Backend Engineer with 5.5 years of production experience in distributed APIs, PostgreSQL, and Apache Kafka.\n\n## Experience\n### Senior Backend Engineer \u2014 HealthSync Cloud (2025 \u2013 Present)\n- Re-architected patient telemetry ingestion using FastAPI, Apache Kafka, and PostgreSQL with strict audit trails and retry DLQs.\n\n### Sabbatical \u2014 Family Caregiving (2024 \u2013 2025)\n\n### Backend Engineer \u2014 MedCore Tech (2020 \u2013 2024)\n- Built Spring Boot microservices, MySQL/PostgreSQL schemas, and asynchronous webhook integrations with lab partners.\n- Maintained 85%+ automated test coverage using JUnit and Pytest.\n\n## Skills\nPython, FastAPI, Java, Spring Boot, Apache Kafka, PostgreSQL, MySQL, Redis, Docker, Pytest.",
       "expected_recs": [
         "yes",
         "strong_yes"
