@@ -197,7 +197,10 @@ if st.session_state.stage == "setup":
 
     with col2:
         st.subheader("2. Additional Rubric Rules (Optional)")
-        st.caption("Leave blank to use the 10 pre-ingested policy docs in Qdrant.")
+        st.caption(
+            "Optional. Applies to this run only, on top of the 10 pre-ingested policy docs. "
+            "Lines are indexed in Qdrant and can be cited like any policy."
+        )
         rubric_text = st.text_area(
             "One extra rubric rule per line",
             height=120,

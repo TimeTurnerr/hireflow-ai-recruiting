@@ -214,7 +214,7 @@ The same flow works in the UI. Pick benchmark candidates, run the screening, res
 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `POST` | `/workflows/start` | Runs JD parsing, RAG screening and the judge audit, then pauses for approval. Returns the evaluations. |
+| `POST` | `/workflows/start` | Runs JD parsing, RAG screening and the judge audit, then pauses for approval. Returns the evaluations. Optional `rubric_chunks` adds extra policy lines for **this run only**: they are scoped to the `thread_id`, and re-sending them overwrites rather than duplicates. |
 | `POST` | `/workflows/resume` | Resumes a paused thread with `approved_candidate_ids`, runs interview prep and scheduling in parallel, and returns the packets and invites. |
 | `GET` | `/workflows/{thread_id}` | Reads the persisted checkpoint (paused or completed) directly from PostgreSQL. |
 

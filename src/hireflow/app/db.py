@@ -17,6 +17,37 @@ embeddings_client = OpenAIEmbeddings(
     base_url=settings.llm_base_url,
 )
 
+# Extra rubric rules typed into the UI / sent as `rubric_chunks` are stored under this source
+# name and scoped to the workflow thread that added them (see build_retrieval_filter).
+INLINE_RUBRIC_SOURCE = "inline_rubric.md"
+_CHUNK_ID_NAMESPACE = uuid.UUID("6f1c2a8e-2b7d-4c1e-9a55-3d0f6b1e7c42")
+
+
+def chunk_point_id(job_id: str, source_name: str, text: str, thread_id: str | None = None) -> str:
+    """Deterministic Qdrant point ID: re-ingesting the same chunk overwrites it instead of
+    creating a duplicate (e.g. a retried /workflows/start with the same extra rules)."""
+    key = f"{job_id}|{thread_id or ''}|{source_name}|{text.strip()}"
+    return str(uuid.uuid5(_CHUNK_ID_NAMESPACE, key))
+
+
+def build_retrieval_filter(job_id: str, thread_id: str | None = None) -> models.Filter:
+    """Tenant isolation by job_id, plus: inline (per-run) rules are only visible to the
+    thread that added them. Shared policy docs stay visible to every run."""
+    if thread_id:
+        hide_other_runs_rules = models.Filter(
+            must=[models.FieldCondition(key="source_name", match=models.MatchValue(value=INLINE_RUBRIC_SOURCE))],
+            must_not=[models.FieldCondition(key="thread_id", match=models.MatchValue(value=thread_id))],
+        )
+    else:
+        hide_other_runs_rules = models.FieldCondition(
+            key="source_name", match=models.MatchValue(value=INLINE_RUBRIC_SOURCE)
+        )
+    return models.Filter(
+        must=[models.FieldCondition(key="job_id", match=models.MatchValue(value=job_id))],
+        must_not=[hide_other_runs_rules],
+    )
+
+
 # 3. Sparse BM25 Model (runs locally via FastEmbed, zero API cost)
 # Captures exact keyword/acronym matches like "RUBRIC-BE-004" or "Quarkus"
 bm25_model = SparseTextEmbedding(model_name="Qdrant/bm25")
@@ -44,10 +75,11 @@ def init_rag_db() -> None:
                 )
             },
         )
-        # Payload index speeds up `WHERE job_id = '...'` filtering
+    # Keyword payload indexes keep the job_id / per-run-rule filters fast (idempotent)
+    for field in ("job_id", "source_name", "thread_id"):
         qdrant.create_payload_index(
             collection_name=settings.qdrant_collection,
-            field_name="job_id",
+            field_name=field,
             field_schema=models.PayloadSchemaType.KEYWORD,
         )
 
@@ -64,11 +96,13 @@ def delete_job_chunks(job_id: str) -> None:
     )
 
 
-def ingest_rubric(job_id: str, source_name: str, chunks: list[str]) -> None:
+def ingest_rubric(job_id: str, source_name: str, chunks: list[str], thread_id: str | None = None) -> None:
     """
     Converts text chunks into BOTH dense and sparse vectors and upserts them into Qdrant.
-    Each chunk gets a unique UUID that becomes its verifiable `chunk_id` for citations.
+    Each chunk gets a deterministic UUID (its verifiable `chunk_id` for citations), so
+    re-ingesting the same text updates it in place. `thread_id` scopes per-run rules.
     """
+    chunks = list(dict.fromkeys(c.strip() for c in chunks if c.strip()))  # drop blanks/duplicates
     if not chunks:
         return
 
@@ -78,7 +112,7 @@ def ingest_rubric(job_id: str, source_name: str, chunks: list[str]) -> None:
 
     points = [
         models.PointStruct(
-            id=str(uuid.uuid4()),  # Unique chunk_id used later for citation verification
+            id=chunk_point_id(job_id, source_name, text, thread_id),
             vector={
                 "dense": d_vec,
                 "sparse": models.SparseVector(
@@ -91,6 +125,7 @@ def ingest_rubric(job_id: str, source_name: str, chunks: list[str]) -> None:
                 "doc_type": "rubric",
                 "source_name": source_name,
                 "content": text,
+                **({"thread_id": thread_id} if thread_id else {}),
             },
         )
         for text, d_vec, s_vec in zip(chunks, dense_vecs, sparse_vecs)
@@ -99,7 +134,7 @@ def ingest_rubric(job_id: str, source_name: str, chunks: list[str]) -> None:
     qdrant.upsert(collection_name=settings.qdrant_collection, points=points)
 
 
-def hybrid_retrieve(job_id: str, query: str, top_k: int = 4) -> list[dict]:
+def hybrid_retrieve(job_id: str, query: str, top_k: int = 4, thread_id: str | None = None) -> list[dict]:
     """
     Executes Hybrid Search inside Qdrant:
     1. Prefetch top-15 chunks using Dense (semantic) search.
@@ -115,10 +150,8 @@ def hybrid_retrieve(job_id: str, query: str, top_k: int = 4) -> list[dict]:
         values=sparse_raw.values.tolist(),
     )
 
-    # Strict tenant/role isolation: only search chunks belonging to this job_id
-    job_filter = models.Filter(
-        must=[models.FieldCondition(key="job_id", match=models.MatchValue(value=job_id))]
-    )
+    # Strict tenant/role isolation by job_id; per-run extra rules only for their own thread
+    job_filter = build_retrieval_filter(job_id, thread_id)
 
     response = qdrant.query_points(
         collection_name=settings.qdrant_collection,

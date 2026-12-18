@@ -68,7 +68,9 @@ SCORING_POLICY_QUERY = (
 )
 
 
-def retrieve_rubric_for_candidate(job_id: str, jd_structured: dict, resume_text: str) -> list[dict]:
+def retrieve_rubric_for_candidate(
+    job_id: str, jd_structured: dict, resume_text: str, thread_id: str | None = None
+) -> list[dict]:
     """
     Per-candidate hybrid retrieval. Merges three queries (deduplicated by chunk_id):
     1. Scoring-band anchor: always pulls the scoring policy (RUBRIC-BE-006) so calibration
@@ -82,7 +84,7 @@ def retrieve_rubric_for_candidate(job_id: str, jd_structured: dict, resume_text:
 
     merged: dict[str, dict] = {}
     for query, k in ((SCORING_POLICY_QUERY, 2), (jd_query, 5), (candidate_query, 5)):
-        for chunk in hybrid_retrieve(job_id=job_id, query=query, top_k=k):
+        for chunk in hybrid_retrieve(job_id=job_id, query=query, top_k=k, thread_id=thread_id):
             merged.setdefault(chunk["chunk_id"], chunk)
     return list(merged.values())
 
@@ -217,7 +219,8 @@ async def screen_candidates_node(state: HireFlowState, config: RunnableConfig) -
 
     for cand in state["candidates"]:
         rubric_chunks = retrieve_rubric_for_candidate(
-            state["job_id"], state["jd_structured"], cand["resume_text"]
+            state["job_id"], state["jd_structured"], cand["resume_text"],
+            thread_id=config.get("configurable", {}).get("thread_id"),
         )
 
         rubric_context = "\n".join(

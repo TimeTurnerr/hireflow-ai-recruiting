@@ -8,7 +8,7 @@ from langfuse import get_client
 from langfuse.langchain import CallbackHandler
 
 from hireflow.app.config import settings
-from hireflow.app.db import init_rag_db, ingest_rubric
+from hireflow.app.db import INLINE_RUBRIC_SOURCE, init_rag_db, ingest_rubric
 from hireflow.app.graph import build_hireflow_graph
 from hireflow.app.state import CandidateInput
 
@@ -81,7 +81,8 @@ def get_config(thread_id: str, mock_invites: bool | None = None) -> dict:
 async def start_workflow(req: StartWorkflowRequest):
     """Runs parse_jd -> screen_candidates -> PAUSES at hitl_shortlist."""
     if req.rubric_chunks:
-        ingest_rubric(req.job_id, "inline_rubric.md", req.rubric_chunks)
+        # Scoped to this thread: never leaks into other runs, re-sends overwrite in place
+        ingest_rubric(req.job_id, INLINE_RUBRIC_SOURCE, req.rubric_chunks, thread_id=req.thread_id)
 
     initial_state = {
         "job_id": req.job_id,
