@@ -62,6 +62,88 @@ def get_llm() -> ChatOpenAI:
     )
 
 
+SCORING_POLICY_QUERY = (
+    "RUBRIC-BE-006 Scoring Guidelines Automatic Disqualifiers strong_yes yes maybe no score bands"
+)
+
+
+def retrieve_rubric_for_candidate(job_id: str, jd_structured: dict, resume_text: str) -> list[dict]:
+    """
+    Per-candidate hybrid retrieval. Merges three queries (deduplicated by chunk_id):
+    1. Scoring-band anchor: always pulls the scoring policy (RUBRIC-BE-006) so calibration
+       rules are in context for every candidate.
+    2. JD query: role title + must-have skills (the core requirements).
+    3. Candidate query: the resume itself, so policies relevant to THIS profile
+       (career gaps, missing GitHub, frontend-only, etc.) are surfaced.
+    """
+    jd_query = f"{jd_structured['role_title']} {' '.join(jd_structured['must_have_skills'])}"
+    candidate_query = f"{jd_structured['role_title']} candidate profile: {resume_text[:2000]}"
+
+    merged: dict[str, dict] = {}
+    for query, k in ((SCORING_POLICY_QUERY, 2), (jd_query, 5), (candidate_query, 5)):
+        for chunk in hybrid_retrieve(job_id=job_id, query=query, top_k=k):
+            merged.setdefault(chunk["chunk_id"], chunk)
+    return list(merged.values())
+
+
+# RUBRIC-BE-006 encoded as code: the LLM extracts evidence (PillarAssessment),
+# this function maps that evidence to a score band deterministically.
+DISQUALIFIER_PROFILES = {"frontend", "qa", "analyst", "non_engineering"}
+ADJACENT_PROFILES = {"data_engineer", "devops_sre"}
+SCORE_BANDS = {
+    # name: (min, max, recommendation)
+    "disqualifier": (10, 35, "no"),
+    "too_junior": (20, 45, "no"),
+    "keyword_stuffing": (50, 65, "maybe"),
+    "partial": (50, 70, "maybe"),
+    "meets_core": (75, 89, "yes"),
+    # Ceiling scales with evidenced depth; 95+ is reserved for a human override.
+    "meets_core_with_depth": (90, 92, "strong_yes"),
+    "meets_core_with_broad_depth": (90, 94, "strong_yes"),
+}
+
+
+def select_score_band(assessment: dict) -> str:
+    """Pure policy logic (unit-tested): which RUBRIC-BE-006 band does this evidence earn?"""
+    years = float(assessment.get("years_experience", 0))
+    profile = assessment.get("profile_type", "backend_engineer")
+    pillars = all(
+        assessment.get(k, False)
+        for k in ("has_primary_backend_stack", "has_relational_db", "has_message_broker")
+    )
+    if profile in DISQUALIFIER_PROFILES:
+        return "disqualifier"
+    if profile == "new_grad" or years < 2:
+        return "too_junior"
+    if profile in ADJACENT_PROFILES:
+        return "partial"
+    if not assessment.get("has_concrete_production_evidence", False):
+        return "keyword_stuffing"
+    if years < 4 or not pillars:
+        return "partial"
+    depth = len(set(assessment.get("depth_signals", [])))
+    if depth >= 3 and years >= 5:  # RUBRIC-BE-001: 5-8 yrs is the *preferred* range
+        return "meets_core_with_broad_depth"
+    if depth >= 2:
+        return "meets_core_with_depth"
+    return "meets_core"
+
+
+def calibrate_score(evaluation: dict) -> dict:
+    """Clamps the LLM's score into the policy band and aligns the recommendation."""
+    band = select_score_band(evaluation.get("pillar_assessment", {}))
+    low, high, rec = SCORE_BANDS[band]
+    raw = evaluation["score"]
+    calibrated = {**evaluation, "llm_raw_score": raw, "score_band": band,
+                  "score": min(max(raw, low), high), "recommendation": rec}
+    if calibrated["score"] != raw or rec != evaluation["recommendation"]:
+        calibrated["scoring_rationale"] = (
+            f"{evaluation['scoring_rationale']} [Calibrated by RUBRIC-BE-006 policy: band "
+            f"'{band}' ({low}-{high}, {rec}); LLM proposed {raw}/{evaluation['recommendation']}.]"
+        )
+    return calibrated
+
+
 class ParsedJD(BaseModel):
     role_title: str
     must_have_skills: list[str]
@@ -103,8 +185,9 @@ async def screen_candidates_node(state: HireFlowState, config: RunnableConfig) -
     trace_id = config.get("configurable", {}).get("langfuse_trace_id", "")
 
     for cand in state["candidates"]:
-        query = f"{state['jd_structured']['role_title']} {' '.join(state['jd_structured']['must_have_skills'])}"
-        rubric_chunks = hybrid_retrieve(job_id=state["job_id"], query=query, top_k=6)
+        rubric_chunks = retrieve_rubric_for_candidate(
+            state["job_id"], state["jd_structured"], cand["resume_text"]
+        )
 
         rubric_context = "\n".join(
             [f"[chunk_id={c['chunk_id']} | source={c['source_name']}]: {c['content']}" for c in rubric_chunks]
@@ -123,23 +206,39 @@ async def screen_candidates_node(state: HireFlowState, config: RunnableConfig) -
             f"""Evaluate this candidate against the Job Requirements and Company Rubric.
 
             CALIBRATION RULES (RUBRIC-BE-006, 0-100 integer):
-            - Satisfying ANY ONE option in an 'OR' group (e.g., Java OR Python OR Go;
-              Kafka OR RabbitMQ OR IBM MQ) gives FULL credit. Do NOT deduct points for
-              unlisted alternative languages or brokers.
+            - The 4 mandatory pillars are: (1) 4+ yrs backend, (2) ONE primary backend stack,
+              (3) a relational DB, (4) ONE message broker.
+            - OR-groups: Java OR Python (FastAPI) OR Go each FULLY satisfy pillar 2; Kafka OR RabbitMQ
+              OR IBM MQ (or a managed equivalent like SQS/PubSub) each FULLY satisfy pillar 4.
+              NEVER list "no Java" (or any unchosen alternative) as a gap or deduct for it.
             - Do NOT penalize missing public GitHub profiles (GITHUB-001) or career breaks (COMPLIANCE-002).
-            - 90-100 (strong_yes): Meets ALL 4 mandatory pillars (4+ yrs backend, one primary backend stack,
-              relational DB, one message broker) PLUS 2+ L5 depth signals (module ownership, 3rd-party
-              integration with retries/idempotency, observability, or automated testing). Do not hesitate
-              to score 92-97 when these are clearly present.
-            - 75-89 (yes): Meets ALL 4 mandatory pillars with minor gaps in secondary areas
-              (e.g., concise resume omitting observability or 3rd-party integrations).
-            - 50-74 (maybe): Missing a mandatory pillar (e.g., 2-3.5 yrs exp, MongoDB without relational DB,
-              no message broker, or DevOps/Data role with limited app coding).
-            - 0-49 (no): Frontend-only, manual QA, or non-backend analyst disqualifiers.
+            - 90-100 (strong_yes): ALL 4 pillars PLUS 2+ L5 depth signals (module ownership, 3rd-party
+              integration with retries/idempotency, observability, automated testing). Score 92-97 when
+              these are clearly present.
+            - 75-89 (yes): ALL 4 pillars with minor gaps in secondary areas.
+            - 50-74 (maybe): Partial match. Use this band (never below 50) when the candidate is a real
+              backend/platform engineer missing ONE or TWO pillars: e.g., 2-3.5 yrs experience,
+              Node.js/MongoDB without relational DB or broker, DevOps/SRE or data engineering with
+              limited app coding.
+            - KEYWORD-STUFFING CAP: if skills are mostly listed without concrete production achievements,
+              ownership, or metrics, score 50-68 (maybe) even if every keyword matches.
+            - 0-49 (no): Only for disqualifiers: frontend-only, manual QA, non-backend analyst, or
+              <1 yr total experience. Score these 10-45 to reflect transferable skills (e.g., a frontend
+              dev with some Node.js ~25-40, a fresh grad with backend internships ~25-45). Use 0-9 only
+              when there is no software engineering experience at all.
+            - Recommendation MUST match the score band above.
+
+            PILLAR ASSESSMENT: Fill `pillar_assessment` strictly from the experience bullets
+            (not the skills list). A skills list without matching work evidence does not count.
+            Your score is then checked against these facts by the RUBRIC-BE-006 policy engine.
 
             STRICT CITATION RULE:
             - Copy the exact `chunk_id` UUID string verbatim from `[chunk_id=...]` below.
-            - Complete `strengths`, `gaps`, `citations`, and `scoring_rationale` BEFORE setting `score`.
+            - Cite 3-5 chunks: ALWAYS the scoring-guidelines chunk (RUBRIC-BE-006), plus every chunk
+              whose Policy ID you applied (experience threshold, stack, database, messaging,
+              reliability, GitHub, career-gap/compliance, culture).
+            - Complete `strengths`, `gaps`, `citations`, `pillar_assessment` and `scoring_rationale`
+              BEFORE setting `score`.
 
             JOB REQUIREMENTS: {state['jd_structured']}
             COMPANY RUBRIC:\n{rubric_context}
@@ -148,7 +247,7 @@ async def screen_candidates_node(state: HireFlowState, config: RunnableConfig) -
         )
 
 
-        ev_dict = result.model_dump()
+        ev_dict = calibrate_score(result.model_dump())
         evaluations.append(ev_dict)
 
         await evaluate_and_log_to_langfuse(

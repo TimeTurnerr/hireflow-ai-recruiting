@@ -33,7 +33,7 @@ jobs:
 
       - name: Run offline unit tests
         # Integration tests (Qdrant + LLM + HITL resume) need live services; run them locally.
-        run: uv run pytest tests/test_workflow.py::test_dynamic_slots_skip_weekends -v
+        run: uv run pytest tests/test_calibration.py tests/test_workflow.py::test_dynamic_slots_skip_weekends -v
 
   docker:
     name: Docker image build

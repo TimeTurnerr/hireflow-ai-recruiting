@@ -23,11 +23,54 @@ class CandidateInput(BaseModel):
     resume_text: str
 
 
+class PillarAssessment(BaseModel):
+    """Evidence the LLM extracts from the resume; the score band is then derived
+    deterministically from these facts (see graph.calibrate_score)."""
+    years_experience: float = Field(
+        description=(
+            "Total years of professional engineering experience in ANY engineering role "
+            "(backend, full-stack, DevOps/SRE, data engineering); internships count as fractions. "
+            "Role fit is captured separately by profile_type."
+        )
+    )
+    profile_type: Literal[
+        "backend_engineer", "fullstack_engineer", "data_engineer", "devops_sre", "frontend",
+        "qa", "analyst", "non_engineering", "new_grad",
+    ] = Field(description=(
+        "The candidate's PRIMARY role based on their actual work, not their skills list. "
+        "backend_engineer: writes server-side services/APIs (any seniority, incl. juniors). "
+        "fullstack_engineer: builds both backend APIs and frontend UIs. "
+        "data_engineer: ETL/streaming pipelines (Spark, Airflow, dbt) rather than application services. "
+        "devops_sre: infrastructure, Kubernetes, CI/CD, reliability ops with limited application coding. "
+        "frontend: UI work only, no backend service ownership. qa: manual testing. "
+        "analyst: BI/data analysis without production backend code. "
+        "non_engineering: has NEVER held a software development job (PM, Scrum Master, etc.). "
+        "new_grad: under 1 year of professional experience."
+    ))
+    has_primary_backend_stack: bool = Field(
+        description="Production work in Java, Python, Go OR Rust (any ONE is enough). Node.js alone does NOT count."
+    )
+    has_relational_db: bool = Field(description="Hands-on PostgreSQL, MySQL or Oracle (MongoDB/DynamoDB alone does NOT count).")
+    has_message_broker: bool = Field(
+        description="Hands-on Kafka, RabbitMQ, IBM MQ, NATS or AWS SQS/SNS in their WORK (not just the skills list)."
+    )
+    has_concrete_production_evidence: bool = Field(
+        description="Experience bullets show concrete production outcomes: metrics, scale numbers, or owned modules. "
+        "False when skills are listed but bullets are vague (keyword stuffing)."
+    )
+    depth_signals: list[Literal[
+        "module_ownership", "third_party_integration", "observability", "automated_testing", "resilience",
+    ]] = Field(description="L5 depth signals evidenced in the experience bullets (empty list if none).")
+
+
 class CandidateEvaluation(BaseModel):
     """Structured output enforced on the Resume Screening Agent."""
     candidate_id: str
     name: str
     email: str
+    # Extracted FIRST (structured output is generated in field order) so facts are
+    # recorded before the model forms an opinion in strengths/gaps/score.
+    pillar_assessment: PillarAssessment
     strengths: list[str]
     gaps: list[str]
     citations: list[Citation]
